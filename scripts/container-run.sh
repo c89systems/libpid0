@@ -1,22 +1,11 @@
 #!/usr/bin/env bash
 set -euo pipefail
-
-script_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
-
-"${script_dir}/container-build.sh"
-
-# shellcheck source=scripts/lib/container-runtime.sh
-source "${script_dir}/lib/container-runtime.sh"
-
-runtime="${PID0_CONTAINER_RUNTIME:-$(pid0_require_container_runtime)}"
-image="${PID0_CONTAINER_IMAGE:-libpid0-example:latest}"
-run_flags=(--rm)
-
-if [[ -t 0 ]]; then
-  run_flags+=(-i)
-fi
-if [[ -t 1 ]]; then
-  run_flags+=(-t)
-fi
-
-exec "${runtime}" run "${run_flags[@]}" "${image}" "$@"
+script_dir=$(cd -P -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
+root=$(cd -P -- "$script_dir/.." && pwd)
+"$script_dir/container-build.sh"
+source "$script_dir/lib/container-runtime.sh"
+pid0_prepare_podman "$root"
+run_flags=(--rm --network=none)
+[[ ! -t 0 ]] || run_flags+=(-i)
+[[ ! -t 1 ]] || run_flags+=(-t)
+exec "${PID0_PODMAN[@]}" run "${run_flags[@]}" "${PID0_CONTAINER_IMAGE:-localhost/libpid0-example:local}" "$@"

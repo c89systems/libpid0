@@ -1,0 +1,43 @@
+apiVersion: v1
+kind: Pod
+metadata:
+  name: @PID0_POD_NAME@
+spec:
+  restartPolicy: Never
+  containers:
+    - name: app
+      image: '@PID0_IMAGE@'
+      imagePullPolicy: Never
+      command: [@PID0_COMMAND@]
+      env:
+        - name: GLIBC_TUNABLES
+          value: glibc.pthread.stack_cache_size=0
+        - name: PID0_STOP_TIMEOUT
+          value: '@PID0_TIMEOUT@'
+        - name: TMPDIR
+          value: /state/tmp
+      securityContext:
+        readOnlyRootFilesystem: true
+      volumeMounts:
+        - {name: build, mountPath: '@PID0_BINARY_ROOT@', readOnly: true}
+        - {name: toolchain, mountPath: '@PID0_TOOLCHAIN_ROOT@', readOnly: true}
+        - {name: usr, mountPath: /usr, readOnly: true}
+        - {name: bin, mountPath: /bin, readOnly: true}
+        - {name: lib, mountPath: /lib, readOnly: true}
+        - {name: lib64, mountPath: /lib64, readOnly: true}
+        - {name: state, mountPath: /state}
+  volumes:
+    - name: build
+      hostPath: {path: '@PID0_BINARY_ROOT@', type: Directory}
+    - name: toolchain
+      hostPath: {path: '@PID0_TOOLCHAIN_ROOT@', type: Directory}
+    - name: usr
+      hostPath: {path: /usr, type: Directory}
+    - name: bin
+      hostPath: {path: /bin, type: Directory}
+    - name: lib
+      hostPath: {path: /lib, type: Directory}
+    - name: lib64
+      hostPath: {path: /lib64, type: Directory}
+    - name: state
+      hostPath: {path: '@PID0_STATE@', type: Directory}

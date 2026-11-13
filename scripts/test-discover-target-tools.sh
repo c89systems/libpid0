@@ -1,31 +1,29 @@
 #!/usr/bin/env bash
 set -euo pipefail
 root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
-mkdir -p "${root}/build"
-tmp=$(mktemp -d "${root}/build/test-discover-target-tools.XXXXXX")
-trap 'rm -rf "$tmp"' EXIT
-mkdir -p "$tmp/bin" "$tmp/build" "$tmp/sysroot/lib" "$tmp/sysroot/usr/lib"
-touch "$tmp/bin/aarch64-linux-gcc" "$tmp/bin/aarch64-linux-readelf"; chmod +x "$tmp/bin/aarch64-linux-gcc" "$tmp/bin/aarch64-linux-readelf"
-touch "$tmp/sysroot/lib/ld-linux-aarch64.so.1"; chmod +x "$tmp/sysroot/lib/ld-linux-aarch64.so.1"
-printf 'CMAKE_C_COMPILER:FILEPATH=%s\nPID0_BOOTLIN_ELF_INTERPRETER:FILEPATH=%s\nPID0_BOOTLIN_RUNTIME_RPATH:STRING=%s\n' \
-  "$tmp/bin/aarch64-linux-gcc" "$tmp/sysroot/lib/ld-linux-aarch64.so.1" \
-  "$tmp/sysroot/lib:$tmp/sysroot/usr/lib" > "$tmp/build/CMakeCache.txt"
-"$root/scripts/discover_target_tools.sh" --build-dir "$tmp/build" --target-id aarch64-linux-gnu | grep -Fx "READELF=$tmp/bin/aarch64-linux-readelf" >/dev/null
-printf 'CMAKE_READELF:FILEPATH=%s\n' "$tmp/bin/aarch64-linux-readelf" >> "$tmp/build/CMakeCache.txt"
-"$root/scripts/discover_target_tools.sh" --build-dir "$tmp/build" --target-id aarch64-linux-gnu | grep -Fx "TARGET_ID=aarch64-linux-gnu" >/dev/null
-cat > "$tmp/resolver" <<EOF
-#!/usr/bin/env bash
-case "\$1" in
-  ensure) exit 0 ;;
-  discover) printf 'cc=%s\\nreadelf=%s\\ninterpreter=%s\\nruntime_rpath=%s\\n' \
-    "$tmp/bin/aarch64-linux-gcc" "$tmp/bin/aarch64-linux-readelf" \
-    "$tmp/sysroot/lib/ld-linux-aarch64.so.1" "$tmp/sysroot/lib:$tmp/sysroot/usr/lib" ;;
-esac
-EOF
-chmod +x "$tmp/resolver"
-fallback_tools="$(CPKT_TOOLCHAIN_RESOLVER="$tmp/resolver" "$root/scripts/discover_target_tools.sh" --target-id aarch64-linux-gnu)"
-grep -Fx "CC=$tmp/bin/aarch64-linux-gcc" <<<"$fallback_tools" >/dev/null
-grep -Fx "READELF=$tmp/bin/aarch64-linux-readelf" <<<"$fallback_tools" >/dev/null
-grep -Fx "INTERPRETER=$tmp/sysroot/lib/ld-linux-aarch64.so.1" <<<"$fallback_tools" >/dev/null
-grep -Fx "RUNTIME_RPATH=$tmp/sysroot/lib:$tmp/sysroot/usr/lib" <<<"$fallback_tools" >/dev/null
-printf 'test-discover-target-tools.sh: ok\n'
+mkdir -p "$root/build"
+tmp=$(mktemp -d "$root/build/test-discover-target-tools.XXXXXX")
+trap 'rm -rf -- "$tmp"' EXIT
+mkdir -p "$tmp/bin" "$tmp/build"
+for tool in gcc readelf nm; do
+  printf '#!/bin/sh\nexit 0\n' > "$tmp/bin/aarch64-linux-$tool"
+  chmod +x "$tmp/bin/aarch64-linux-$tool"
+done
+: > "$tmp/loader"
+cat > "$tmp/build/CMakeCache.txt" <<CACHE
+PID0_TARGET_ID:STRING=aarch64-linux-gnu
+CMAKE_C_COMPILER:FILEPATH=$tmp/bin/aarch64-linux-gcc
+CMAKE_READELF:FILEPATH=$tmp/bin/aarch64-linux-readelf
+CMAKE_NM:FILEPATH=$tmp/bin/aarch64-linux-nm
+PID0_BOOTLIN_ELF_INTERPRETER:FILEPATH=$tmp/loader
+PID0_BOOTLIN_RUNTIME_RPATH:STRING=$tmp/runtime
+CACHE
+"$root/scripts/discover_target_tools.sh" --build-dir "$tmp/build" --target-id aarch64-linux-gnu | grep -Fx "READELF=$tmp/bin/aarch64-linux-readelf"
+for args in '--target-id aarch64-linux-gnu' '--build-dir missing --target-id aarch64-linux-gnu' "--build-dir $tmp/build --target-id x86_64-linux-gnu"; do
+  # Fixture paths contain no whitespace here.
+  if "$root/scripts/discover_target_tools.sh" $args > "$tmp/log" 2>&1; then exit 1; fi
+done
+rm "$tmp/bin/aarch64-linux-readelf"
+if "$root/scripts/discover_target_tools.sh" --build-dir "$tmp/build" --target-id aarch64-linux-gnu > "$tmp/log" 2>&1; then
+  printf 'missing target tool was accepted\n' >&2; exit 1
+fi

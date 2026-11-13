@@ -1,0 +1,4 @@
+{
+  global: pid0_run;
+  local: *;
+};

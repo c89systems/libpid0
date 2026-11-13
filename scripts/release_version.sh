@@ -21,6 +21,7 @@ if [[ "${git_root}" == "${repo_root}" ]]; then
   tag=""
   while IFS= read -r candidate; do
     [[ "${candidate}" =~ ^v([0-9]+\.[0-9]+\.[0-9]+)$ ]] || continue
+    [[ -z "$(git -C "${repo_root}" symbolic-ref -q "refs/tags/${candidate}" || true)" ]] || continue
     [[ "$(git -C "${repo_root}" cat-file -t "refs/tags/${candidate}")" == "commit" ]] || continue
     if [[ -n "${tag}" ]]; then
       printf 'release_version.sh: multiple exact lightweight release tags point at HEAD\n' >&2
@@ -37,7 +38,11 @@ if [[ "${git_root}" == "${repo_root}" ]]; then
 fi
 
 if [[ -f "${repo_root}/VERSION" ]]; then
-  version="$(tr -d '[:space:]' < "${repo_root}/VERSION")"
+  if [[ ! -f "${repo_root}/RELEASE_MANIFEST" ]]; then
+    printf 'release_version.sh: source archive requires RELEASE_MANIFEST with VERSION\n' >&2
+    exit 1
+  fi
+  version="$(cat "${repo_root}/VERSION")"
   if [[ "${version}" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
     printf '%s\n' "${version}"
     exit 0

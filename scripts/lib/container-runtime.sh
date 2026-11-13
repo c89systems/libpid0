@@ -1,25 +1,13 @@
 #!/usr/bin/env bash
-
-pid0_container_runtime() {
-  local candidate
-
-  for candidate in nerdctl podman docker; do
-    if command -v "${candidate}" >/dev/null 2>&1; then
-      printf '%s\n' "${candidate}"
-      return 0
-    fi
-  done
-
-  return 1
-}
-
-pid0_require_container_runtime() {
-  local runtime
-
-  if ! runtime="$(pid0_container_runtime)"; then
-    printf 'pid0: no supported container runtime found (checked nerdctl, podman, docker)\n' >&2
-    return 1
-  fi
-
-  printf '%s\n' "${runtime}"
+# One rootless Podman store per checkout; no global images, services or host edits.
+pid0_prepare_podman() {
+  local root=$1
+  command -v podman >/dev/null 2>&1 || { printf 'libpid0: rootless Podman is required\n' >&2; return 1; }
+  [[ ! -L "$root/build" ]] || { printf 'libpid0: refusing a borrowed build directory\n' >&2; return 1; }
+  mkdir -p "$root/build/podman/"{storage,run,tmp}
+  PID0_PODMAN=(podman --root "$root/build/podman/storage" --runroot "$root/build/podman/run"
+    --tmpdir "$root/build/podman/tmp" --events-backend=file)
+  local rootless
+  rootless=$("${PID0_PODMAN[@]}" info --format '{{.Host.Security.Rootless}}') || return
+  [[ "$rootless" == true ]] || { printf 'libpid0: Podman must run rootlessly\n' >&2; return 1; }
 }

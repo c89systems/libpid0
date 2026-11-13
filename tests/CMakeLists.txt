@@ -136,15 +136,23 @@ set_target_properties(
 )
 add_test(NAME pid0-integration-tests COMMAND $<TARGET_FILE:pid0-integration-tests>)
 set_tests_properties(pid0-integration-tests PROPERTIES LABELS "integration;offline;local" TIMEOUT 20)
+add_test(NAME pid0-pid1-tests COMMAND "${CMAKE_SOURCE_DIR}/scripts/test-pid1-podman.sh"
+  $<TARGET_FILE:pid0-test-helper> "${PID0_BOOTLIN_ROOT}")
+set_tests_properties(pid0-pid1-tests PROPERTIES LABELS "integration;pid1;local" TIMEOUT 180 RUN_SERIAL TRUE)
 
-add_test(NAME pid0-container-smoke-test COMMAND ${CMAKE_SOURCE_DIR}/scripts/container-smoke-test.sh)
-set_tests_properties(
-  pid0-container-smoke-test
-  PROPERTIES
-    LABELS "example-smoke;local"
-    SKIP_RETURN_CODE 77
-    TIMEOUT 120
-)
+find_program(PID0_VALGRIND valgrind)
+if(PID0_VALGRIND AND PID0_TARGET_ID STREQUAL "x86_64-linux-gnu" AND NOT PID0_ENABLE_ASAN)
+  foreach(test_target IN ITEMS pid0-unit-tests pid0-single-header-unit-tests pid0-integration-tests)
+    add_test(NAME ${test_target}-valgrind COMMAND "${PID0_VALGRIND}"
+      --leak-check=full --show-leak-kinds=all --track-origins=yes --trace-children=yes
+      --errors-for-leak-kinds=definite,indirect,possible --error-exitcode=1
+      $<TARGET_FILE:${test_target}>)
+    set_tests_properties(${test_target}-valgrind PROPERTIES LABELS memory TIMEOUT 60)
+  endforeach()
+  add_test(NAME pid0-pid1-tests-valgrind COMMAND "${CMAKE_SOURCE_DIR}/scripts/test-pid1-podman.sh"
+    $<TARGET_FILE:pid0-test-helper> "${PID0_BOOTLIN_ROOT}" valgrind)
+  set_tests_properties(pid0-pid1-tests-valgrind PROPERTIES LABELS "memory;pid1" TIMEOUT 240 RUN_SERIAL TRUE)
+endif()
 
 if(TARGET pid0-single-header-example)
   add_test(
@@ -154,12 +162,24 @@ if(TARGET pid0-single-header-example)
   set_tests_properties(pid0-single-header-example PROPERTIES LABELS "example-smoke;local" TIMEOUT 10)
 endif()
 
+if(PID0_ENABLE_ASAN)
+  add_executable(pid0-sanitizer-probe pid0_sanitizer_probe.c)
+  pid0_configure_c_executable(pid0-sanitizer-probe)
+  add_test(NAME pid0-sanitizer-failure
+    COMMAND "${CMAKE_COMMAND}" "-DPID0_SANITIZER_PROBE=$<TARGET_FILE:pid0-sanitizer-probe>"
+      -P "${CMAKE_CURRENT_SOURCE_DIR}/pid0_sanitizer_failure_test.cmake")
+  set_tests_properties(pid0-sanitizer-failure PROPERTIES LABELS "local;sanitizer" TIMEOUT 10)
+endif()
+
 set(PID0_RUNTIME_TEST_EXECUTABLES
   "$<TARGET_FILE:pid0-test-helper>"
   "$<TARGET_FILE:pid0-unit-tests>"
   "$<TARGET_FILE:pid0-single-header-unit-tests>"
   "$<TARGET_FILE:pid0-integration-tests>"
 )
+if(TARGET pid0-sanitizer-probe)
+  list(APPEND PID0_RUNTIME_TEST_EXECUTABLES "$<TARGET_FILE:pid0-sanitizer-probe>")
+endif()
 if(TARGET pid0-example)
   list(APPEND PID0_RUNTIME_TEST_EXECUTABLES "$<TARGET_FILE:pid0-example>")
 endif()
@@ -193,7 +213,19 @@ add_test(
       "-DPID0_EXPECTED_RUNTIME_ROOT=${PID0_BOOTLIN_ROOT}"
       "-DPID0_VERIFY_RUNTIME_RESOLUTION=${PID0_RUNTIME_TEST_VERIFY_RESOLUTION}"
       "-DPID0_REQUIRED_RUNTIME_LIBRARIES=${PID0_RUNTIME_TEST_REQUIRED_LIBRARIES_ARG}"
+      "-DPID0_LOCAL_LIBRARIES=$<TARGET_FILE:${PID0_CMOCKA_TARGET}>"
       "-DPID0_EXECUTABLES=${PID0_RUNTIME_TEST_EXECUTABLES_ARG}"
       -P ${CMAKE_SOURCE_DIR}/tests/pid0_bootlin_runtime_test.cmake
 )
 set_tests_properties(pid0-bootlin-runtime PROPERTIES LABELS "local;runtime" TIMEOUT 10)
+
+if(PID0_USING_GLIBC AND CMAKE_BUILD_TYPE STREQUAL "Debug")
+  add_executable(pid0-stack-test pid0_stack_test.c)
+  target_link_libraries(pid0-stack-test PRIVATE pid0::pid0)
+  pid0_configure_c_executable(pid0-stack-test)
+  add_test(NAME pid0-stack-test COMMAND pid0-stack-test)
+  set_tests_properties(pid0-stack-test PROPERTIES LABELS "local;runtime" TIMEOUT 10)
+  get_property(pid0_tests DIRECTORY PROPERTY TESTS)
+  set_tests_properties(${pid0_tests} PROPERTIES
+    ENVIRONMENT "GLIBC_TUNABLES=glibc.pthread.stack_cache_size=0")
+endif()

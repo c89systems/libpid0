@@ -1,20 +1,31 @@
 cmake_minimum_required(VERSION 3.28)
 
+if(NOT CMAKE_TOOLCHAIN_FILE)
+  set(CMAKE_TOOLCHAIN_FILE "${CMAKE_CURRENT_SOURCE_DIR}/cmake/toolchains/cpkt-linux.cmake")
+  set(PID0_TARGET_ID x86_64-linux-gnu CACHE STRING "Release target identifier")
+endif()
+
+foreach(pid0_output IN ITEMS build dist .cache)
+  if(IS_SYMLINK "${CMAKE_CURRENT_SOURCE_DIR}/${pid0_output}")
+    message(FATAL_ERROR "Generated ${pid0_output}/ must belong to this checkout, not a symlink")
+  endif()
+endforeach()
+
 set(PID0_DEFAULT_VERSION "0.0.0")
 set(PID0_PACKAGE_VERSION "${PID0_DEFAULT_VERSION}")
 set(PID0_VERSION_OVERRIDE "" CACHE STRING "Explicit release-candidate version override")
-if(NOT PID0_VERSION_OVERRIDE AND DEFINED ENV{PID0_VERSION_OVERRIDE})
+if(PID0_VERSION_OVERRIDE STREQUAL "" AND DEFINED ENV{PID0_VERSION_OVERRIDE})
   set(PID0_VERSION_OVERRIDE "$ENV{PID0_VERSION_OVERRIDE}")
 endif()
 
-if(PID0_VERSION_OVERRIDE)
+if(NOT PID0_VERSION_OVERRIDE STREQUAL "")
   if(NOT PID0_VERSION_OVERRIDE MATCHES "^[0-9]+\\.[0-9]+\\.[0-9]+$")
     message(FATAL_ERROR "PID0_VERSION_OVERRIDE must match X.Y.Z")
   endif()
   set(PID0_PACKAGE_VERSION "${PID0_VERSION_OVERRIDE}")
 endif()
 
-if(NOT PID0_VERSION_OVERRIDE)
+if(PID0_VERSION_OVERRIDE STREQUAL "")
   execute_process(
     COMMAND "${CMAKE_CURRENT_LIST_DIR}/scripts/release_version.sh"
     WORKING_DIRECTORY "${CMAKE_CURRENT_LIST_DIR}"
@@ -30,13 +41,6 @@ if(NOT PID0_VERSION_OVERRIDE)
     message(FATAL_ERROR "Resolved release version must match X.Y.Z: ${PID0_RESOLVED_VERSION}")
   endif()
   set(PID0_PACKAGE_VERSION "${PID0_RESOLVED_VERSION}")
-endif()
-
-file(LOCK "${CMAKE_BINARY_DIR}/.pid0-configure.lock" GUARD PROCESS TIMEOUT 120
-  RESULT_VARIABLE PID0_CONFIGURE_LOCK_RESULT)
-if(NOT PID0_CONFIGURE_LOCK_RESULT STREQUAL "0")
-  message(FATAL_ERROR
-    "Unable to acquire configure lock for ${CMAKE_BINARY_DIR}: ${PID0_CONFIGURE_LOCK_RESULT}")
 endif()
 
 project(
@@ -59,29 +63,14 @@ set(PID0_DEPENDENCY_BUILD_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/.cache/deps/${PID0_T
 
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 
-add_compile_definitions(_POSIX_C_SOURCE=200809L)
-
 set(PID0_SOURCES src/pid0.c)
 set(PID0_SINGLE_HEADER_BUILD "${CMAKE_CURRENT_BINARY_DIR}/generated/include/libpid0_single_header.h")
 set(PID0_SINGLE_HEADER_ALIAS_INCLUDE_DIR "${CMAKE_CURRENT_BINARY_DIR}/generated/single-header/include")
 set(PID0_SINGLE_HEADER_BUILD_ALIAS "${PID0_SINGLE_HEADER_ALIAS_INCLUDE_DIR}/pid0/pid0.h")
-set(PID0_DIST_DIR "${CMAKE_CURRENT_BINARY_DIR}/generated/dist" CACHE PATH
-  "Release artifact directory for this configuration")
+set(PID0_DIST_DIR "${CMAKE_CURRENT_BINARY_DIR}/generated/dist")
 set(PID0_SINGLE_HEADER_DIST_GZ "${PID0_DIST_DIR}/libpid0-${PROJECT_VERSION}.h.gz")
 set(PID0_CONFIG_BUILD_DIR "${CMAKE_CURRENT_BINARY_DIR}/generated/cmake")
 set(PID0_PKGCONFIG_BUILD_DIR "${CMAKE_CURRENT_BINARY_DIR}/generated/pkgconfig")
-set(PID0_FORMAT_SOURCES
-  include/pid0/pid0.h
-  src/pid0.c
-  src/pid0_internal.h
-  example/main.c
-  example/single_header_main.c
-  tests/pid0_integration_test.c
-  tests/pid0_single_header_unit_test.c
-  tests/pid0_test_helper.c
-  tests/pid0_unit_test.c
-)
-
 check_c_source_compiles(
   "
   #include <features.h>
@@ -94,43 +83,7 @@ check_c_source_compiles(
   PID0_USING_GLIBC
 )
 
-set(PID0_PACKAGE_LIBC "auto" CACHE STRING "libc ABI label for package naming")
-set_property(CACHE PID0_PACKAGE_LIBC PROPERTY STRINGS auto musl gnu)
 set(PID0_TARGET_ID "" CACHE STRING "Release target identifier")
-set(PID0_TARGET_ARCH "" CACHE STRING "Release target architecture")
-set(PID0_TARGET_OS "" CACHE STRING "Release target operating system")
-set(PID0_TARGET_LIBC "" CACHE STRING "Release target libc ABI")
-
-if(PID0_PACKAGE_LIBC STREQUAL "auto")
-  if(PID0_USING_GLIBC)
-    set(PID0_PACKAGE_LIBC_NAME "gnu")
-  else()
-    set(PID0_PACKAGE_LIBC_NAME "musl")
-  endif()
-else()
-  set(PID0_PACKAGE_LIBC_NAME "${PID0_PACKAGE_LIBC}")
-endif()
-
-string(TOLOWER "${CMAKE_SYSTEM_NAME}" PID0_PACKAGE_OS)
-set(PID0_PACKAGE_ARCH "${CMAKE_SYSTEM_PROCESSOR}")
-if(PID0_PACKAGE_ARCH STREQUAL "amd64")
-  set(PID0_PACKAGE_ARCH "x86_64")
-elseif(PID0_PACKAGE_ARCH MATCHES "^(x86_64|x64)$")
-  set(PID0_PACKAGE_ARCH "x86_64")
-elseif(PID0_PACKAGE_ARCH MATCHES "^(aarch64|arm64)$")
-  set(PID0_PACKAGE_ARCH "aarch64")
-elseif(PID0_PACKAGE_ARCH MATCHES "^(armhf|armv7l|armv7-a|arm)$")
-  set(PID0_PACKAGE_ARCH "armhf")
-endif()
-set(PID0_PACKAGE_BASENAME
-  "libpid0-${PROJECT_VERSION}-${PID0_PACKAGE_ARCH}-${PID0_PACKAGE_OS}-${PID0_PACKAGE_LIBC_NAME}"
-)
-if(PID0_TARGET_ID)
-  set(PID0_PACKAGE_TARGET_ID "${PID0_TARGET_ID}")
-else()
-  set(PID0_PACKAGE_TARGET_ID "${PID0_PACKAGE_ARCH}-${PID0_PACKAGE_OS}-${PID0_PACKAGE_LIBC_NAME}")
-endif()
-set(PID0_PACKAGE_BASENAME "libpid0-${PROJECT_VERSION}-${PID0_PACKAGE_TARGET_ID}")
 
 set(PID0_SINGLE_HEADER_SOURCE_PATHS "")
 foreach(pid0_source IN LISTS PID0_SOURCES)
@@ -156,13 +109,15 @@ function(pid0_configure_library target_name)
         -Wextra
         -Wpedantic
         -pedantic-errors
-      -Werror
+        -Werror
+        -Wvla
+        -Wframe-larger-than=4096
     )
     target_link_options(${target_name} PRIVATE -Wl,--fatal-warnings)
   endif()
   target_compile_definitions(${target_name} PUBLIC _POSIX_C_SOURCE=200809L)
   if(PID0_ENABLE_ASAN AND CMAKE_C_COMPILER_ID MATCHES "Clang|GNU")
-    target_compile_options(${target_name} PRIVATE -fsanitize=address,undefined -fno-omit-frame-pointer)
+    target_compile_options(${target_name} PRIVATE -fsanitize=address,undefined -fno-sanitize-recover=undefined -fno-omit-frame-pointer)
     target_link_options(${target_name} PRIVATE -fsanitize=address,undefined)
   endif()
 endfunction()
@@ -189,9 +144,18 @@ function(pid0_configure_bootlin_runtime target_name)
       "-Wl,--disable-new-dtags"
       "-Wl,-rpath,${PID0_BOOTLIN_RUNTIME_RPATH}"
   )
+  if(PID0_ENABLE_ASAN AND PID0_TARGET_ID MATCHES "-linux-gnu$")
+    # Bootlin's libasan has its own $ORIGIN RUNPATH, which prevents inheriting
+    # our RPATH for its libm dependency. Resolve libm directly in this executable.
+    target_link_libraries(${target_name} PRIVATE "-Wl,--push-state,--no-as-needed" m "-Wl,--pop-state")
+  endif()
 endfunction()
 
 function(pid0_configure_c_executable target_name)
+  if(PID0_USING_GLIBC AND CMAKE_BUILD_TYPE STREQUAL "Debug" AND PID0_BUILD_TESTS)
+    target_sources(${target_name} PRIVATE "${CMAKE_SOURCE_DIR}/tests/pid0_test_stack.c")
+    target_link_libraries(${target_name} PRIVATE pthread)
+  endif()
   if(CMAKE_C_COMPILER_ID MATCHES "Clang|GNU")
     target_compile_options(
       ${target_name}
@@ -201,13 +165,15 @@ function(pid0_configure_c_executable target_name)
         -Wextra
         -Wpedantic
         -pedantic-errors
-      -Werror
+        -Werror
+        -Wvla
+        -Wframe-larger-than=4096
     )
     target_link_options(${target_name} PRIVATE -Wl,--fatal-warnings)
   endif()
   target_compile_definitions(${target_name} PRIVATE _POSIX_C_SOURCE=200809L)
   if(PID0_ENABLE_ASAN AND CMAKE_C_COMPILER_ID MATCHES "Clang|GNU")
-    target_compile_options(${target_name} PRIVATE -fsanitize=address,undefined -fno-omit-frame-pointer)
+    target_compile_options(${target_name} PRIVATE -fsanitize=address,undefined -fno-sanitize-recover=undefined -fno-omit-frame-pointer)
     target_link_options(${target_name} PRIVATE -fsanitize=address,undefined)
   endif()
   pid0_configure_bootlin_runtime(${target_name})
@@ -223,6 +189,8 @@ add_library(pid0::pid0_shared ALIAS pid0_shared)
 
 pid0_configure_library(pid0_static)
 pid0_configure_library(pid0_shared)
+target_link_options(pid0_shared PRIVATE "LINKER:--version-script=${CMAKE_CURRENT_SOURCE_DIR}/cmake/pid0.exports")
+set_property(TARGET pid0_shared APPEND PROPERTY LINK_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/cmake/pid0.exports")
 
 target_include_directories(
   pid0
@@ -317,6 +285,7 @@ if(PID0_BUILD_TESTS)
 endif()
 
 if(PID0_BUILD_FUZZERS)
+  enable_testing()
   add_executable(pid0-stop-timeout-fuzz fuzz/pid0_stop_timeout_fuzz.c src/pid0.c)
   target_include_directories(pid0-stop-timeout-fuzz PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/include
@@ -324,34 +293,21 @@ if(PID0_BUILD_FUZZERS)
   )
   pid0_configure_c_executable(pid0-stop-timeout-fuzz)
   set_target_properties(pid0-stop-timeout-fuzz PROPERTIES RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/fuzz)
+  add_executable(pid0-afl-crash-probe fuzz/pid0_afl_crash_probe.c)
+  pid0_configure_c_executable(pid0-afl-crash-probe)
+  set_target_properties(pid0-afl-crash-probe PROPERTIES RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/fuzz)
+  add_test(NAME pid0-afl-crash-detection COMMAND "${CMAKE_SOURCE_DIR}/scripts/fuzz-smoke.sh" crash-check)
+  set_tests_properties(pid0-afl-crash-detection PROPERTIES LABELS fuzz TIMEOUT 20
+    FIXTURES_SETUP afl-crash-detection)
+  add_test(NAME pid0-fuzz-smoke COMMAND "${CMAKE_SOURCE_DIR}/scripts/fuzz-smoke.sh")
+  set_tests_properties(pid0-fuzz-smoke PROPERTIES LABELS fuzz TIMEOUT 30
+    FIXTURES_REQUIRED afl-crash-detection)
 endif()
-
-set(CPACK_GENERATOR "TGZ")
-set(CPACK_ARCHIVE_COMPONENT_INSTALL OFF)
-set(CPACK_INCLUDE_TOPLEVEL_DIRECTORY OFF)
-set(CPACK_PACKAGE_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/dist")
-set(CPACK_PACKAGE_VERSION "${PROJECT_VERSION}")
-set(CPACK_PACKAGE_FILE_NAME "${PID0_PACKAGE_BASENAME}")
 
 find_program(CLANG_FORMAT_BIN NAMES clang-format)
-if(CLANG_FORMAT_BIN)
-  add_custom_target(
-    format
-    COMMAND "${CLANG_FORMAT_BIN}" -i ${PID0_FORMAT_SOURCES}
-    WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
-    COMMENT "Formatting libpid0 source files with clang-format"
-  )
-else()
-  add_custom_target(
-    format
-    COMMAND ${CMAKE_COMMAND} -E echo "clang-format is required for make format"
-    COMMAND ${CMAKE_COMMAND} -E false
-    COMMENT "Checking the clang-format prerequisite"
-  )
-endif()
 
-add_custom_target(
-  package-single-header
+add_custom_command(
+  OUTPUT "${PID0_SINGLE_HEADER_BUILD}" "${PID0_SINGLE_HEADER_BUILD_ALIAS}" "${PID0_SINGLE_HEADER_DIST_GZ}"
   COMMAND
     ${CMAKE_COMMAND}
       -DPID0_ROOT=${CMAKE_CURRENT_SOURCE_DIR}
@@ -364,8 +320,12 @@ add_custom_target(
       -DPID0_SINGLE_HEADER_SOURCES=${PID0_SINGLE_HEADER_SOURCE_PATHS_ARG}
       -DPID0_CLANG_FORMAT_BIN=${CLANG_FORMAT_BIN}
       -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/package_single_header.cmake
+  DEPENDS ${PID0_SOURCES} include/pid0/pid0.h src/pid0_internal.h LICENSE
+    cmake/pid0_single_header_preamble.in cmake/package_single_header.cmake .clang-format
   VERBATIM
 )
+add_custom_target(package-single-header
+  DEPENDS "${PID0_SINGLE_HEADER_BUILD}" "${PID0_SINGLE_HEADER_BUILD_ALIAS}" "${PID0_SINGLE_HEADER_DIST_GZ}")
 
 add_custom_target(
   package-checksums
@@ -376,5 +336,3 @@ add_custom_target(
       -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/package_checksums.cmake
   VERBATIM
 )
-
-include(CPack)

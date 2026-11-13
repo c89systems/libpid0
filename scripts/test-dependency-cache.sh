@@ -107,7 +107,7 @@ main() {
 
   mkdir -p "${repo_root}/build"
   tmp_root="$(mktemp -d "${repo_root}/build/dependency-cache.XXXXXX")"
-  cache_root="${tmp_root}/shared-cache"
+  cache_root="${tmp_root}/shared.tmp.cache"
   fixture_root="${tmp_root}/fixture/fixture-1.0.0"
   archive_path="${tmp_root}/server/fixture.tar.gz"
   probe_path="${tmp_root}/probe.cmake"
@@ -163,6 +163,13 @@ EOF
   rm -f -- "${initial_result}"
   run_probe "${initial_stage}" "${initial_result}"
   assert_staged_fixture "${initial_result}"
+
+  # Digest identity survives an upstream asset rename without network requests.
+  mv "${cached_archive}" "$(dirname -- "${cached_archive}")/renamed.tar.gz"
+  run_probe "${initial_stage}" "${initial_result}"
+  assert_staged_fixture "${initial_result}"
+  [[ "$(wc -l < "${request_log}")" == 1 ]] || fail 'renamed verified hit made an acquisition request'
+  mv "$(dirname -- "${cached_archive}")/renamed.tar.gz" "${cached_archive}"
 
   rm -rf -- "${initial_stage}"
   rm -f -- "${initial_result}"

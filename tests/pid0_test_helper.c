@@ -3,6 +3,7 @@
 #include "pid0_internal.h"
 
 #include <errno.h>
+#include <fcntl.h>
 #include <pty.h>
 #include <signal.h>
 #include <stdio.h>
@@ -24,6 +25,10 @@ int main(int argc, char **argv) {
     fprintf(stderr, "usage: %s MODE [ARGS...]\n", argv[0]);
     return 2;
   }
+  if (strncmp(argv[1], "pid1-", 5) == 0 && getpid() != 1) {
+    fprintf(stderr, "PID1 test entrypoint must actually be PID 1\n");
+    return 96;
+  }
 
   if (strcmp(argv[1], "tty-foreground") == 0) {
     return mode_tty_foreground();
@@ -32,10 +37,11 @@ int main(int argc, char **argv) {
   if (strcmp(argv[1], "direct-exit") == 0) {
     return pid0_run(mode_direct_exit, argc, argv);
   }
-  if (strcmp(argv[1], "assert-not-pid1") == 0) {
+  if (strcmp(argv[1], "pid1-exit") == 0) {
     return pid0_run(mode_assert_not_pid1, argc, argv);
   }
-  if (strcmp(argv[1], "signal-wait") == 0) {
+  if (strcmp(argv[1], "pid1-signal") == 0 ||
+      strcmp(argv[1], "pid1-timeout") == 0) {
     return pid0_run(mode_signal_wait, argc, argv);
   }
 
@@ -69,26 +75,39 @@ static int mode_assert_not_pid1(int argc, char **argv) {
   int code = 0;
 
   if (argc < 3 || parse_int(argv[2], &code) != 0) {
-    fprintf(stderr, "assert-not-pid1 requires an integer code\n");
+    fprintf(stderr, "pid1-exit requires an integer code\n");
     return 2;
   }
   return getpid() == 1 ? 97 : code;
 }
 
 static int mode_signal_wait(int argc, char **argv) {
-  char ready = 'R';
+  const char ready[] = "ready\n";
   int ready_fd = -1;
 
-  if (argc < 3 || parse_int(argv[2], &ready_fd) != 0 || ready_fd < 0) {
-    fprintf(stderr, "signal-wait requires a ready file descriptor\n");
+  if (argc != 3 || getpid() == 1) {
+    fprintf(stderr, "PID1 managed child requires a readiness FIFO\n");
+    return 2;
+  }
+  if (strcmp(argv[1], "pid1-timeout") == 0 &&
+      signal(SIGTERM, SIG_IGN) == SIG_ERR) {
+    return 2;
+  }
+  ready_fd = open(argv[2], O_WRONLY);
+  if (ready_fd < 0) {
+    perror("PID1 readiness FIFO");
     return 2;
   }
 
-  while (write(ready_fd, &ready, 1) != 1) {
+  while (write(ready_fd, ready, sizeof(ready) - 1) !=
+         (ssize_t)(sizeof(ready) - 1)) {
     if (errno != EINTR) {
       perror("signal-wait: write");
       return 2;
     }
+  }
+  if (close(ready_fd) != 0) {
+    return 2;
   }
 
   for (;;) {

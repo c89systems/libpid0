@@ -5,6 +5,14 @@ script_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 repo_root="$(cd -- "${script_dir}/.." && pwd)"
 dist_dir="${repo_root}/dist"
 workspace_dir="${repo_root}/build"
+cd "${repo_root}"
+for output in build dist .cache; do
+  [[ ! -L "$output" ]] || { printf 'package.sh: refusing borrowed %s/\n' "$output" >&2; exit 1; }
+done
+export CMAKE_BUILD_PARALLEL_LEVEL="${CMAKE_BUILD_PARALLEL_LEVEL:-2}"
+source "${script_dir}/lib/archive.sh"
+package_stage=""
+trap '[[ -z "$package_stage" ]] || rm -rf -- "$package_stage"' EXIT
 
 target_presets=(
   x86_64-linux-musl-release
@@ -32,16 +40,10 @@ release_version() {
   "${script_dir}/release_version.sh"
 }
 
-clean_dist() {
-  mkdir -p "${dist_dir}"
-  find "${dist_dir}" -mindepth 1 -maxdepth 1 \
-    \( -name 'libpid0-*.tar.gz' -o -name 'libpid0-*.h' -o -name 'libpid0-*.h.gz' -o -name 'libpid0-*-CHECKSUMS' -o -name '_CPack_Packages' \) \
-    -exec rm -rf {} +
-}
-
 build_single_header() {
-  cmake --fresh --preset release -DPID0_DIST_DIR="${dist_dir}"
+  "${script_dir}/configure.sh" release
   cmake --build --preset release --target package-single-header
+  cp "${repo_root}/build/release/generated/dist/libpid0-$(release_version).h.gz" "${dist_dir}/"
 }
 
 build_binary_sdk() {
@@ -54,7 +56,7 @@ build_binary_sdk() {
   local stage_dir=""
   local payload_root=""
 
-  cmake --fresh --preset "${configure_preset}"
+  "${script_dir}/configure.sh" "${configure_preset}"
   cmake --build --preset "${configure_preset}"
 
   version="$(cache_value "${cache_path}" CMAKE_PROJECT_VERSION)"
@@ -62,14 +64,13 @@ build_binary_sdk() {
   archive_path="${dist_dir}/libpid0-${version}-${target_id}.tar.gz"
   mkdir -p "${workspace_dir}"
   stage_dir="$(mktemp -d "${workspace_dir}/package-stage.XXXXXX")"
+  package_stage="${stage_dir}"
   payload_root="${stage_dir}/libpid0-${version}-${target_id}"
 
   cmake --install "${build_dir}" --prefix "${payload_root}"
-  (
-    cd "${stage_dir}"
-    tar --sort=name --owner=0 --group=0 --numeric-owner -czf "${archive_path}" "libpid0-${version}-${target_id}"
-  )
+  pid0_archive "${stage_dir}" "libpid0-${version}-${target_id}" "${archive_path}"
   rm -rf "${stage_dir}"
+  package_stage=""
 }
 
 stage_source_archive() {
@@ -81,13 +82,14 @@ stage_source_archive() {
   local file_path=""
 
   mkdir -p "${payload_root}"
-  (
-    cd "${repo_root}"
-    git ls-files --cached | while IFS= read -r file_path; do
-      [[ -e "${repo_root}/${file_path}" || -L "${repo_root}/${file_path}" ]] &&
-        printf '%s\n' "${file_path}"
-    done | LC_ALL=C sort
-  ) > "${manifest_entries}"
+  if [[ "$(git -C "${repo_root}" rev-parse --show-toplevel 2>/dev/null || true)" == "${repo_root}" ]]; then
+    git -C "${repo_root}" ls-files --cached > "${manifest_entries}"
+  elif [[ -f "${repo_root}/RELEASE_MANIFEST" ]]; then
+    sed '/^VERSION$/d; /^RELEASE_MANIFEST$/d' "${repo_root}/RELEASE_MANIFEST" > "${manifest_entries}"
+  else
+    printf 'package.sh: source requires an owning Git checkout or RELEASE_MANIFEST\n' >&2
+    exit 1
+  fi
 
   while IFS= read -r file_path; do
     mkdir -p "${payload_root}/$(dirname -- "${file_path}")"
@@ -106,33 +108,16 @@ build_source_archive() {
 
   mkdir -p "${workspace_dir}"
   stage_dir="$(mktemp -d "${workspace_dir}/package-source.XXXXXX")"
+  package_stage="${stage_dir}"
   stage_source_archive "${version}" "${stage_dir}"
-  (
-    cd "${stage_dir}"
-    tar --sort=name --owner=0 --group=0 --numeric-owner -czf "${archive_path}" "libpid0-${version}"
-  )
+  pid0_archive "${stage_dir}" "libpid0-${version}" "${archive_path}"
   rm -rf "${stage_dir}"
+  package_stage=""
 }
 
 write_checksums() {
   local version="$1"
-  local checksum_file="libpid0-${version}-CHECKSUMS"
-  local -a artifacts=()
-
-  mapfile -t artifacts < <(
-    find "${dist_dir}" -mindepth 1 -maxdepth 1 -type f \
-      \( -name "libpid0-${version}.tar.gz" -o -name "libpid0-${version}-*.tar.gz" -o -name "libpid0-${version}.h.gz" \) \
-      -printf '%f\n' | LC_ALL=C sort
-  )
-  if ((${#artifacts[@]} == 0)); then
-    printf 'package.sh: no release artifacts found in %s for %s\n' "${dist_dir}" "${version}" >&2
-    exit 1
-  fi
-
-  (
-    cd "${dist_dir}"
-    sha256sum "${artifacts[@]}" > "${checksum_file}"
-  )
+  cmake -DPID0_ROOT="${repo_root}" -DPID0_VERSION="${version}" -P "${repo_root}/cmake/package_checksums.cmake"
 }
 
 selected_presets() {
@@ -140,21 +125,22 @@ selected_presets() {
   local preset=""
 
   case "${variant}" in
+    source) return 0 ;;
     all)
       printf '%s\n' "${target_presets[@]}"
       ;;
     musl)
       for preset in "${target_presets[@]}"; do
-        [[ "${preset}" == *-musl-release ]] && printf '%s\n' "${preset}"
+        if [[ "${preset}" == *-musl-release ]]; then printf '%s\n' "${preset}"; fi
       done
       ;;
     gnu|glibc)
       for preset in "${target_presets[@]}"; do
-        [[ "${preset}" == *-gnu-release ]] && printf '%s\n' "${preset}"
+        if [[ "${preset}" == *-gnu-release ]]; then printf '%s\n' "${preset}"; fi
       done
       ;;
     *)
-      printf 'usage: %s [all|musl|gnu]\n' "$0" >&2
+      printf 'usage: %s [all|musl|gnu|source]\n' "$0" >&2
       exit 2
       ;;
   esac
@@ -165,9 +151,13 @@ main() {
   local version=""
   local preset=""
 
-  clean_dist
+  # Resolve arguments before any producers. Warm packaging preserves other artifacts.
+  selected_presets "${variant}" > /dev/null
+  mkdir -p "${dist_dir}"
   version="$(release_version)"
-  build_single_header
+  if [[ "${variant}" != source ]]; then
+    build_single_header
+  fi
   build_source_archive "${version}"
 
   while IFS= read -r preset; do

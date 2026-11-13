@@ -16,7 +16,7 @@ cleanup() {
 trap cleanup EXIT
 
 main() {
-  local toolchain_cache="${CPKT_TOOLCHAIN_CACHE:-${XDG_CACHE_HOME:-${HOME}/.cache}/c.pkt.systems/toolchains}"
+  local toolchain_cache="${CPKT_TOOLCHAIN_CACHE:-${XDG_CACHE_HOME:-${HOME}/.cache}/cpkt/toolchains}"
   local build_dir=""
 
   command -v cmake >/dev/null 2>&1 || fail "cmake is required"

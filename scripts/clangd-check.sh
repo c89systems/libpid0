@@ -26,10 +26,11 @@ mapfile -t sources < <(sed -n 's/^[[:space:]]*"file": "\(.*\)"[,]*$/\1/p' \
   'index($0, root) == 1' | LC_ALL=C sort -u)
 ((${#sources[@]} > 0)) || fail 'native debug compile database has no source entries'
 mkdir -p "${repo_root}/build"
+sources+=("${repo_root}/include/pid0/pid0.h")
 for source in "${sources[@]}"; do
   output="$(mktemp "${repo_root}/build/clangd-check.XXXXXX")"
   # clangd --check also exercises optional code actions. They are not diagnostics.
-  if ! clangd --tweaks= --compile-commands-dir="${compile_commands_dir}" --check="${source}" \
+  if ! clangd --tweaks= --check="${source}" \
     >"${output}" 2>&1; then
     cat "${output}" >&2
     fail "native editor diagnostics failed for ${source}"

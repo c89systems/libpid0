@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-build_dir="${1:-build/debug}"
+script_dir=$(cd -P -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
+repo_root=$(cd -P -- "$script_dir/.." && pwd)
+build_dir="${1:-${repo_root}/build/debug}"
 shift || true
 
-"${build_dir}/example/pid0-example" "$@"
+exec "${build_dir}/example/pid0-example" "$@"

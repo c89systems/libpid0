@@ -20,16 +20,8 @@
       "inherits": "base",
       "cacheVariables": {
         "CMAKE_BUILD_TYPE": "Debug",
-        "PID0_TARGET_ID": "x86_64-linux-gnu",
-        "PID0_TARGET_ARCH": "x86_64",
-        "PID0_TARGET_OS": "linux",
-        "PID0_TARGET_LIBC": "gnu"
+        "PID0_TARGET_ID": "x86_64-linux-gnu"
       }
-    },
-    {
-      "name": "valgrind",
-      "displayName": "Native Valgrind (pinned x86_64 Linux GNU)",
-      "inherits": "debug"
     },
     {
       "name": "release",
@@ -37,10 +29,7 @@
       "inherits": "base",
       "cacheVariables": {
         "CMAKE_BUILD_TYPE": "Release",
-        "PID0_TARGET_ID": "x86_64-linux-gnu",
-        "PID0_TARGET_ARCH": "x86_64",
-        "PID0_TARGET_OS": "linux",
-        "PID0_TARGET_LIBC": "gnu"
+        "PID0_TARGET_ID": "x86_64-linux-gnu"
       }
     },
     {
@@ -62,10 +51,7 @@
         "CMAKE_BUILD_TYPE": "Release",
         "CMAKE_EXE_LINKER_FLAGS": "-static",
         "BUILD_SHARED_LIBS": "OFF",
-        "PID0_TARGET_ID": "x86_64-linux-musl",
-        "PID0_TARGET_ARCH": "x86_64",
-        "PID0_TARGET_OS": "linux",
-        "PID0_TARGET_LIBC": "musl"
+        "PID0_TARGET_ID": "x86_64-linux-musl"
       }
     },
     {
@@ -75,10 +61,7 @@
         "CMAKE_BUILD_TYPE": "Release",
         "PID0_BUILD_EXAMPLES": "OFF",
         "PID0_BUILD_TESTS": "OFF",
-        "PID0_TARGET_ID": "x86_64-linux-gnu",
-        "PID0_TARGET_ARCH": "x86_64",
-        "PID0_TARGET_OS": "linux",
-        "PID0_TARGET_LIBC": "gnu"
+        "PID0_TARGET_ID": "x86_64-linux-gnu"
       }
     },
     {
@@ -88,10 +71,7 @@
         "CMAKE_BUILD_TYPE": "Release",
         "PID0_BUILD_EXAMPLES": "OFF",
         "PID0_BUILD_TESTS": "OFF",
-        "PID0_TARGET_ID": "x86_64-linux-musl",
-        "PID0_TARGET_ARCH": "x86_64",
-        "PID0_TARGET_OS": "linux",
-        "PID0_TARGET_LIBC": "musl"
+        "PID0_TARGET_ID": "x86_64-linux-musl"
       }
     },
     {
@@ -101,10 +81,7 @@
         "CMAKE_BUILD_TYPE": "Release",
         "PID0_BUILD_EXAMPLES": "OFF",
         "PID0_BUILD_TESTS": "OFF",
-        "PID0_TARGET_ID": "aarch64-linux-gnu",
-        "PID0_TARGET_ARCH": "aarch64",
-        "PID0_TARGET_OS": "linux",
-        "PID0_TARGET_LIBC": "gnu"
+        "PID0_TARGET_ID": "aarch64-linux-gnu"
       }
     },
     {
@@ -114,10 +91,7 @@
         "CMAKE_BUILD_TYPE": "Release",
         "PID0_BUILD_EXAMPLES": "OFF",
         "PID0_BUILD_TESTS": "OFF",
-        "PID0_TARGET_ID": "aarch64-linux-musl",
-        "PID0_TARGET_ARCH": "aarch64",
-        "PID0_TARGET_OS": "linux",
-        "PID0_TARGET_LIBC": "musl"
+        "PID0_TARGET_ID": "aarch64-linux-musl"
       }
     },
     {
@@ -127,10 +101,7 @@
         "CMAKE_BUILD_TYPE": "Release",
         "PID0_BUILD_EXAMPLES": "OFF",
         "PID0_BUILD_TESTS": "OFF",
-        "PID0_TARGET_ID": "armhf-linux-gnu",
-        "PID0_TARGET_ARCH": "armhf",
-        "PID0_TARGET_OS": "linux",
-        "PID0_TARGET_LIBC": "gnu"
+        "PID0_TARGET_ID": "armhf-linux-gnu"
       }
     },
     {
@@ -140,16 +111,12 @@
         "CMAKE_BUILD_TYPE": "Release",
         "PID0_BUILD_EXAMPLES": "OFF",
         "PID0_BUILD_TESTS": "OFF",
-        "PID0_TARGET_ID": "armhf-linux-musl",
-        "PID0_TARGET_ARCH": "armhf",
-        "PID0_TARGET_OS": "linux",
-        "PID0_TARGET_LIBC": "musl"
+        "PID0_TARGET_ID": "armhf-linux-musl"
       }
     }
   ],
   "buildPresets": [
     { "name": "debug", "configurePreset": "debug" },
-    { "name": "valgrind", "configurePreset": "valgrind" },
     { "name": "release", "configurePreset": "release" },
     { "name": "asan", "configurePreset": "asan" },
     { "name": "fuzz", "configurePreset": "fuzz" },
@@ -163,7 +130,6 @@
   ],
   "testPresets": [
     { "name": "debug", "configurePreset": "debug", "output": { "outputOnFailure": true } },
-    { "name": "valgrind", "configurePreset": "valgrind", "output": { "outputOnFailure": true } },
     { "name": "release", "configurePreset": "release", "output": { "outputOnFailure": true } },
     { "name": "asan", "configurePreset": "asan", "output": { "outputOnFailure": true } }
   ]

@@ -55,6 +55,14 @@ assert_override_version() {
   actual="$(awk -F= '$1 ~ "^CMAKE_PROJECT_VERSION:" { print $2; exit }' "${build_dir}/CMakeCache.txt")"
   [[ "${actual}" == "${expected}" ]] ||
     fail "CMake release-candidate override resolved ${actual}, expected ${expected}"
+
+  PID0_VERSION_OVERRIDE=8.9.10 "${root}/scripts/configure.sh" debug -B "${build_dir}" >/dev/null
+  actual="$(awk -F= '$1 ~ "^CMAKE_PROJECT_VERSION:" { print $2; exit }' "${build_dir}/CMakeCache.txt")"
+  [[ "${actual}" == 8.9.10 ]] || fail 'configure wrapper retained a stale candidate override'
+  expected="$(env -u PID0_VERSION_OVERRIDE "${root}/scripts/release_version.sh")"
+  env -u PID0_VERSION_OVERRIDE "${root}/scripts/configure.sh" debug -B "${build_dir}" >/dev/null
+  actual="$(awk -F= '$1 ~ "^CMAKE_PROJECT_VERSION:" { print $2; exit }' "${build_dir}/CMakeCache.txt")"
+  [[ "${actual}" == "${expected}" ]] || fail 'configure wrapper did not clear the previous candidate override'
 }
 
 exact_lightweight_tag() {
@@ -79,6 +87,7 @@ create_fixture_repository() {
     cp -p "${repo_root}/${file_path}" "${fixture_root}/${file_path}"
   done < <(git -C "${repo_root}" ls-files)
   git -C "${fixture_root}" init -q
+  git -C "${fixture_root}" config core.hooksPath /dev/null
   git -C "${fixture_root}" add .
   git -C "${fixture_root}" -c commit.gpgSign=false -c user.name='Lifecycle fixture' \
     -c user.email='lifecycle-fixture@example.invalid' commit -qm 'test: version fixture'
@@ -94,7 +103,9 @@ assert_source_archive_version() {
   mkdir -p "${archive_root}"
   git -C "${fixture_root}" archive HEAD | tar -x -C "${archive_root}"
   printf '7.8.9\n' > "${archive_root}/VERSION"
+  printf 'VERSION\nRELEASE_MANIFEST\n' > "${archive_root}/RELEASE_MANIFEST"
   git -C "${workspace}" init -q
+  git -C "${workspace}" config core.hooksPath /dev/null
   git -C "${workspace}" add source-archive
   git -C "${workspace}" -c commit.gpgSign=false -c user.name='Lifecycle fixture' \
     -c user.email='lifecycle-fixture@example.invalid' commit -qm 'test: enclosing repository'
@@ -137,6 +148,15 @@ main() {
   existing_tag="$(exact_lightweight_tag "${repo_root}")"
 
   assert_override_version "${repo_root}"
+  for invalid in 0 OFF; do
+    if cmake --preset debug -S "${repo_root}" -B "${workspace}/invalid-${invalid}" \
+        -DPID0_BUILD_TESTS=OFF -DPID0_BUILD_EXAMPLES=OFF -DPID0_VERSION_OVERRIDE="${invalid}" \
+        > "${workspace}/invalid.log" 2>&1; then
+      fail "CMake accepted malformed candidate version ${invalid}"
+    fi
+    grep -F 'PID0_VERSION_OVERRIDE must match X.Y.Z' "${workspace}/invalid.log" >/dev/null ||
+      fail "CMake did not diagnose malformed candidate version ${invalid}"
+  done
 
   if [[ -n "${existing_tag}" ]]; then
     assert_version "${repo_root}" "${existing_tag#v}"
@@ -162,6 +182,9 @@ main() {
     fail 'temporary lightweight tag did not resolve directly to a commit'
   assert_version "${fixture_root}" '99.99.99'
   assert_cmake_version "${fixture_root}" '99.99.99' "${workspace}/cmake-lightweight"
+  git -C "${fixture_root}" symbolic-ref refs/tags/v98.98.98 refs/tags/v99.99.99
+  assert_version "${fixture_root}" '99.99.99'
+  git -C "${fixture_root}" symbolic-ref --delete refs/tags/v98.98.98
   ln -s "${fixture_root}" "${workspace}/tag-fixture-link"
   assert_version "${workspace}/tag-fixture-link" '99.99.99'
   printf 'test-release-version-contract.sh: release-version contract ok\n'

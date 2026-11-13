@@ -153,7 +153,10 @@ render_filesystem_tree() {
 }
 
 main() {
-  local root_path="${1:-dist}"
+  local script_dir repo_root
+  script_dir=$(cd -P -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
+  repo_root=$(cd -P -- "$script_dir/.." && pwd)
+  local root_path="${1:-${repo_root}/dist}"
 
   if (($# > 1)); then
     usage

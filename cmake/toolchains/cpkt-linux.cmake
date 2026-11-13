@@ -12,18 +12,6 @@ if(NOT EXISTS "${PID0_TOOLCHAIN_RESOLVER}")
 endif()
 
 execute_process(
-  COMMAND bash "${PID0_TOOLCHAIN_RESOLVER}" ensure "${PID0_TARGET_ID}"
-  RESULT_VARIABLE pid0_ensure_result
-  OUTPUT_VARIABLE pid0_ensure_output
-  ERROR_VARIABLE pid0_ensure_error
-)
-if(NOT pid0_ensure_result EQUAL 0)
-  message(FATAL_ERROR
-    "Unable to provision the pinned Bootlin toolchain for ${PID0_TARGET_ID}:\n${pid0_ensure_error}"
-  )
-endif()
-
-execute_process(
   COMMAND bash "${PID0_TOOLCHAIN_RESOLVER}" discover "${PID0_TARGET_ID}"
   RESULT_VARIABLE pid0_discover_result
   OUTPUT_VARIABLE pid0_description
@@ -35,15 +23,43 @@ if(NOT pid0_discover_result EQUAL 0)
   )
 endif()
 
-foreach(pid0_key IN ITEMS root cc cxx ld ar ranlib strip nm objcopy objdump addr2line readelf sysroot interpreter runtime_rpath)
-  string(REGEX MATCH "${pid0_key}=([^\r\n]+)" pid0_match "${pid0_description}")
+if(NOT pid0_description MATCHES "(^|[\r\n])status=ready([\r\n]|$)")
+  message(FATAL_ERROR "Missing pinned Bootlin collection; prepare with: ${PID0_TOOLCHAIN_RESOLVER} ensure ${PID0_TARGET_ID}")
+endif()
+foreach(pid0_key IN ITEMS root cc cxx ld ar ranlib strip nm objcopy objdump addr2line readelf sysroot)
+  string(REGEX MATCH "(^|[\r\n])${pid0_key}=([^\r\n]+)" pid0_match "${pid0_description}")
   if(NOT pid0_match)
     message(FATAL_ERROR
       "Bootlin resolver did not report ${pid0_key} for ${PID0_TARGET_ID}:\n${pid0_description}"
     )
   endif()
-  set(pid0_${pid0_key} "${CMAKE_MATCH_1}")
+  set(pid0_${pid0_key} "${CMAKE_MATCH_2}")
 endforeach()
+
+file(GLOB pid0_loaders "${pid0_sysroot}/lib/ld-*.so*")
+list(LENGTH pid0_loaders pid0_loader_count)
+if(NOT pid0_loader_count EQUAL 1)
+  message(FATAL_ERROR "Expected one ELF interpreter in ${pid0_sysroot}/lib: ${pid0_loaders}")
+endif()
+list(GET pid0_loaders 0 pid0_interpreter)
+file(REAL_PATH "${pid0_root}" pid0_root_real)
+set(pid0_runtime_dirs "${pid0_sysroot}/lib" "${pid0_sysroot}/usr/lib")
+foreach(pid0_runtime IN ITEMS libgcc_s.so.1 libstdc++.so.6 libasan.so libubsan.so)
+  execute_process(COMMAND "${pid0_cc}" "-print-file-name=${pid0_runtime}"
+    RESULT_VARIABLE pid0_runtime_result OUTPUT_VARIABLE pid0_runtime_file
+    OUTPUT_STRIP_TRAILING_WHITESPACE)
+  if(pid0_runtime_result EQUAL 0 AND EXISTS "${pid0_runtime_file}")
+    file(REAL_PATH "${pid0_runtime_file}" pid0_runtime_real)
+    cmake_path(IS_PREFIX pid0_root_real "${pid0_runtime_real}" NORMALIZE pid0_runtime_owned)
+    if(NOT pid0_runtime_owned)
+      message(FATAL_ERROR "Compiler runtime is outside the pinned collection: ${pid0_runtime_real}")
+    endif()
+    get_filename_component(pid0_runtime_dir "${pid0_runtime_real}" DIRECTORY)
+    list(APPEND pid0_runtime_dirs "${pid0_runtime_dir}")
+  endif()
+endforeach()
+list(REMOVE_DUPLICATES pid0_runtime_dirs)
+list(JOIN pid0_runtime_dirs ":" pid0_runtime_rpath)
 
 set(CMAKE_C_COMPILER "${pid0_cc}" CACHE FILEPATH "Pinned Bootlin C compiler" FORCE)
 set(CMAKE_CXX_COMPILER "${pid0_cxx}" CACHE FILEPATH "Pinned Bootlin C++ compiler" FORCE)
