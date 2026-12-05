@@ -11,8 +11,8 @@ foreach(check IN ITEMS cpkt-toolchain-resolvers cpkt-aflpp-resolver dependency-c
   set_tests_properties(${check} PROPERTIES TIMEOUT 180 RUN_SERIAL TRUE
     WORKING_DIRECTORY "${PID0_ROOT}" ENVIRONMENT "TMPDIR=${scratch}" LABELS lifecycle)
 endforeach()
-add_test(NAME source-archive COMMAND "${PID0_ROOT}/scripts/test_release_from_source.sh")
-set_tests_properties(source-archive PROPERTIES LABELS source TIMEOUT 180 RUN_SERIAL TRUE)
+add_test(NAME source-archive COMMAND "${PID0_ROOT}/scripts/package.sh" source --source-smoke)
+set_tests_properties(source-archive PROPERTIES LABELS source TIMEOUT 300 RUN_SERIAL TRUE)
 add_test(NAME container-smoke COMMAND "${PID0_ROOT}/scripts/container-smoke-test.sh")
 set_tests_properties(container-smoke PROPERTIES LABELS "container;optional" TIMEOUT 120
   RUN_SERIAL TRUE)

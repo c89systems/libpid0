@@ -219,15 +219,18 @@ The build produces both:
 
 ## Packaging
 
-Packaging writes tarballs to `dist/` with explicit ABI suffixes.
+The complete artifact set uses explicit ABI suffixes in `dist/`.
 
 Versioning rules:
 
 - default version: `0.0.0`
-- packages use `X.Y.Z` only when `HEAD` has exactly one lightweight `vX.Y.Z`
-  tag; annotated and signed tags do not activate a release version
-- source archives carry their release version in `VERSION`; a malformed
-  `VERSION` fails configuration rather than falling back to `0.0.0`
+- a Git build takes its release version from exactly one lightweight `vX.Y.Z`
+  tag on `HEAD`. Set `PID0_VERSION_OVERRIDE=X.Y.Z` to select a candidate version
+  for preparation. The numeric components use decimal notation without
+  leading zeroes
+- source archives take their version from the embedded `VERSION` even with a
+  candidate override set. Configuration requires a valid `VERSION` and its
+  accompanying `RELEASE_MANIFEST`
 
 Artifacts:
 
@@ -247,10 +250,11 @@ Build them with:
 make release
 ```
 
-`make package` builds an unsigned development rehearsal. `make package-source`
-refreshes only the source archive and the current artifact manifest; it does not
-claim the full matrix. `PID0_VERSION_OVERRIDE=X.Y.Z` explicitly selects a candidate
-version during preparation and is forbidden by the final release gate.
+`make package` builds and verifies the complete set in `dist/`.
+`make prerelease` runs the local checks, verifies the full rehearsal under
+`build/package/rehearsal/<version>/`, and reconstructs and tests its source
+archive as the native Release lane. The final gate requires
+`PID0_VERSION_OVERRIDE` to be unset or empty.
 
 `make release` is the local clean release gate. Before any cleanup or producer,
 it requires a clean committed worktree attached to the default branch resolved
@@ -258,9 +262,8 @@ by `origin/HEAD`, a verified signature on HEAD, exactly one lightweight release
 tag on HEAD, and no candidate override. It then removes generated state,
 builds the release artifacts, writes `dist/libpid0-<version>-CHECKSUMS`,
 verifies the checksum-listed artifacts, and smoke-tests the source archive.
-`make prerelease` runs the local checks and artifact proof incrementally,
-without cleaning, tagging, signing or publishing. Formatting checks never edit
-release sources. Source reconstruction uses a clean native Release build.
+Preparation is incremental. Formatting checks read the sources, and source
+reconstruction starts with fresh compiled state from the verified archive.
 
 Prepare and verify changes on one development branch. Squash the verified
 change onto the local default branch, then have the maintainer amend and sign
@@ -283,17 +286,26 @@ Darwin arm64 is not currently a release target. `libpid0` is a Linux PID 1
 helper, and a Darwin artifact would need a separate product/runtime contract
 plus Mach-O package verification before it could be lifecycle-valid.
 
-You can also build subsets:
+To build selected packages:
 
 ```sh
 ./scripts/package.sh musl
 ./scripts/package.sh gnu
+make package-source
+make package-single-header
 ```
 
-After packaging, `dist/libpid0-<version>-CHECKSUMS` is generated with
-`sha256sum` entries for the produced tarballs and gzipped single-header
-artifact, using basenames only. The checksum manifest is the release upload
-manifest.
+Each selection writes and verifies its own manifest under
+`build/package/<selection>/<version>/`. The two libc selections cover their
+three binary SDKs. The source and header selections build one artifact each.
+`make package-source-smoke` builds the source selection and runs its native
+Release tests from the extracted archive. Failed reconstructions leave their
+diagnostic logs under `build/source-smoke-logs.*`.
+
+`dist/libpid0-<version>-CHECKSUMS` is the release upload inventory. It must
+cover all six SDKs, the source tarball, and the gzipped single header. Upload
+those eight payloads and the manifest itself. Complete-set verification checks
+the SDK licenses against the checksum-verified source archive.
 
 Archives normalize timestamps, ownership, permissions and gzip metadata while
 preserving executable bits and symlinks. Warm packaging preserves other artifacts;
@@ -309,6 +321,9 @@ Package verification extracts every SDK, applies the selected Bootlin runtime
 metadata to its temporary CMake and pkg-config consumers, and executes those
 consumers directly for native x86_64 targets. These verification-only settings
 never enter the shipped SDK.
+The CMake package accepts a minimum version in the same major release line.
+Verification checks that discovery still works after relocating the SDK and
+rejects an unsupported newer release line.
 
 Useful lifecycle gates:
 

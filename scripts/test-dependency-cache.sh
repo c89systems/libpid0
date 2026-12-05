@@ -64,7 +64,7 @@ run_probe() {
     TEST_DEP_URL="${download_url}" \
     TEST_DEP_CAINFO="${certificate_path}" \
     TEST_DEP_RESULT="${result}" \
-    cmake -DPID0_DEPENDENCY_DOWNLOAD_ATTEMPTS=1 -P "${probe_path}"
+    cmake -Werror=dev -DPID0_DEPENDENCY_DOWNLOAD_ATTEMPTS=1 -P "${probe_path}"
 }
 
 assert_staged_fixture() {
@@ -130,6 +130,7 @@ main() {
     -keyout "${key_path}" \
     -out "${certificate_path}" >/dev/null 2>&1
   cat > "${probe_path}" <<'EOF'
+cmake_minimum_required(VERSION 3.28)
 set(CPKT_DEPENDENCY_CACHE "$ENV{TEST_DEP_CACHE}")
 set(PID0_DEPENDENCY_BUILD_ROOT "$ENV{TEST_DEP_STAGE}")
 set(CMAKE_TLS_CAINFO "$ENV{TEST_DEP_CAINFO}")
@@ -151,7 +152,12 @@ endif()
 file(WRITE "$ENV{TEST_DEP_RESULT}" "${fixture_source}\n")
 EOF
   start_server
-  run_probe "${initial_stage}" "${initial_result}"
+  run_probe "${initial_stage}" "${initial_result}" > "${tmp_root}/initial.log" 2>&1 ||
+    { cat "${tmp_root}/initial.log" >&2; fail 'initial staging probe failed'; }
+  if grep -F 'CMake Warning' "${tmp_root}/initial.log" >/dev/null; then
+    cat "${tmp_root}/initial.log" >&2
+    fail 'an absent dependency stage emitted a CMake warning'
+  fi
   assert_staged_fixture "${initial_result}"
   [[ "$(sha256sum "${cached_archive}" | awk '{ print $1 }')" == "${archive_sha256}" ]] ||
     fail "initial cache miss did not publish a verified archive"
@@ -163,6 +169,17 @@ EOF
   rm -f -- "${initial_result}"
   run_probe "${initial_stage}" "${initial_result}"
   assert_staged_fixture "${initial_result}"
+
+  mkdir -p "${tmp_root}/boundary/"{cmake,build} "${tmp_root}/borrowed"
+  cp "${dependency_module}" "${tmp_root}/boundary/cmake/"
+  ln -s "${tmp_root}/borrowed" "${tmp_root}/boundary/build/link"
+  if dependency_module="${tmp_root}/boundary/cmake/CPKTDependencies.cmake" \
+      run_probe "${tmp_root}/boundary/build/link/stage" "${initial_result}" > "${tmp_root}/borrowed.log" 2>&1; then
+    fail 'accepted a dependency stage through a symlink outside build/ and .cache/'
+  fi
+  grep -F 'Dependency state must stay inside' "${tmp_root}/borrowed.log" >/dev/null ||
+    { cat "${tmp_root}/borrowed.log" >&2; fail 'dependency stage reported the wrong error'; }
+  [[ ! -e "${tmp_root}/borrowed/stage" ]] || fail 'dependency stage changed the borrowed directory'
 
   # Digest identity survives an upstream asset rename without network requests.
   mv "${cached_archive}" "$(dirname -- "${cached_archive}")/renamed.tar.gz"

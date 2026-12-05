@@ -10,7 +10,8 @@ default_ref=$(git symbolic-ref --quiet refs/remotes/origin/HEAD) || fail 'resolv
 default_branch=${default_ref#refs/remotes/origin/}
 branch=$(git symbolic-ref --quiet --short HEAD) || fail 'release requires an attached default branch'
 [[ "$branch" == "$default_branch" ]] || fail "release requires default branch $default_branch; current branch is $branch"
-[[ -z "$(git status --porcelain --untracked-files=all)" ]] || fail 'release requires a clean committed worktree'
+worktree_status=$(git status --porcelain --untracked-files=all) || fail 'cannot inspect the worktree'
+[[ -z "$worktree_status" ]] || fail 'release requires a clean committed worktree'
 git verify-commit HEAD || fail 'release requires a verified signature on the final commit'
 version=$("$script_dir/release_version.sh")
 tag_ref="refs/tags/v$version"
@@ -18,10 +19,12 @@ tag_ref="refs/tags/v$version"
    "$(git cat-file -t "$tag_ref" 2>/dev/null || true)" == commit &&
    "$(git rev-parse "$tag_ref")" == "$(git rev-parse HEAD)" ]] ||
   fail 'release requires one exact lightweight vX.Y.Z tag on HEAD'
+(( $# <= 1 )) || fail 'usage: release.sh [--check]'
 case "${1:-}" in
   --check) exit 0 ;;
   '') ;;
   *) fail 'usage: release.sh [--check]' ;;
 esac
 make clean
-make prerelease
+make lifecycle-checks
+exec "${script_dir}/package.sh" all --source-smoke

@@ -7,7 +7,7 @@ JOBS ?= 2
 export CMAKE_BUILD_PARALLEL_LEVEL := $(JOBS)
 export CTEST_PARALLEL_LEVEL := 1
 
-.PHONY: help deps-debug deps-release deps-cross configure build build-debug build-release build-host test test-debug test-host test-lifecycle test-all asan valgrind fuzz fuzz-smoke format format-check clangd package package-single-header package-source package-source-smoke package-checksums package-verify prerelease release lifecycle-version-contract print-release-version container-example container-smoke-test clean clean-dist
+.PHONY: help deps-debug deps-release deps-cross configure build build-debug build-release build-host test test-debug test-host test-lifecycle test-all asan valgrind fuzz fuzz-smoke format format-check clangd package package-single-header package-source package-source-smoke package-verify lifecycle-checks prerelease release lifecycle-version-contract print-release-version container-example container-smoke-test clean clean-dist
 
 help:
 	@printf '%s\n' \
@@ -18,11 +18,12 @@ help:
 	  'make fuzz-smoke        Run five seconds of native AFL++ fuzzing.' \
 	  'make format[-check]    Format sources / verify formatting without edits.' \
 	  'make clangd            Build Debug and check ordinary editor discovery.' \
-	  'make package          Build and verify all six Linux SDKs, source and header.' \
+	  'make package          Build and verify the complete artifact set in dist/.' \
+	  'make package-source / package-single-header  Verify selected packages under build/.' \
 	  'make package-source-smoke  Reconstruct and test the packaged source in Release.' \
-	  'make package-verify   Verify the current checksum-listed artifact set.' \
-	  'make prerelease       Run all local checks and package/source proof incrementally.' \
-	  'make release          Require signed, tagged default-branch HEAD; clean and run prerelease.' \
+	  'make package-verify   Verify the complete checksum-listed set in dist/.' \
+	  'make prerelease       Run local checks and rehearse the complete set under build/.' \
+	  'make release          Require signed, tagged default-branch HEAD; clean and verify dist/.' \
 	  'make deps-debug / deps-release / deps-cross  Prepare pinned compiler collections.' \
 	  'make configure        Prepare and configure native Debug.' \
 	  'make print-release-version / lifecycle-version-contract  Inspect / test version resolution.' \
@@ -88,22 +89,19 @@ package-source:
 	./scripts/package.sh source
 
 package-single-header:
-	./scripts/configure.sh release
-	cmake --build --preset release --target package-single-header
-	mkdir -p dist
-	cp "build/release/generated/dist/libpid0-$$(./scripts/release_version.sh).h.gz" dist/
+	./scripts/package.sh header
 
 package-source-smoke:
 	cmake -S tests/lifecycle -B build/lifecycle
 	ctest --test-dir build/lifecycle -L source --stop-on-failure --output-on-failure --no-tests=error
 
-package-checksums:
-	cmake -DPID0_ROOT="$(CURDIR)" -DPID0_VERSION="$$(./scripts/release_version.sh)" -P cmake/package_checksums.cmake
-
 package-verify:
 	./scripts/package-verify.sh
 
-prerelease: format-check test test-lifecycle asan valgrind fuzz-smoke clangd package package-source-smoke
+lifecycle-checks: format-check test test-lifecycle asan valgrind fuzz-smoke clangd
+
+prerelease: lifecycle-checks
+	./scripts/package.sh rehearsal --source-smoke
 
 release:
 	./scripts/release.sh

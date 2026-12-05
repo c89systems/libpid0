@@ -2,7 +2,14 @@ include_guard(GLOBAL)
 get_filename_component(PID0_DEPENDENCY_OWNER "${CMAKE_CURRENT_LIST_DIR}/.." REALPATH)
 
 function(pid0_require_local_dependency_path path)
-  file(REAL_PATH "${path}" resolved)
+  # Resolve existing symlink components even when the dependency is unstaged.
+  execute_process(
+    COMMAND realpath -m -- "${path}"
+    WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
+    OUTPUT_VARIABLE resolved
+    COMMAND_ERROR_IS_FATAL ANY
+  )
+  string(REGEX REPLACE "\n$" "" resolved "${resolved}")
   foreach(directory IN ITEMS build .cache)
     set(owned "${PID0_DEPENDENCY_OWNER}/${directory}")
     cmake_path(IS_PREFIX owned "${resolved}" NORMALIZE inside)

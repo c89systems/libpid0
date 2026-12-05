@@ -11,36 +11,21 @@ foreach(pid0_output IN ITEMS build dist .cache)
   endif()
 endforeach()
 
-set(PID0_DEFAULT_VERSION "0.0.0")
-set(PID0_PACKAGE_VERSION "${PID0_DEFAULT_VERSION}")
-set(PID0_VERSION_OVERRIDE "" CACHE STRING "Explicit release-candidate version override")
-if(PID0_VERSION_OVERRIDE STREQUAL "" AND DEFINED ENV{PID0_VERSION_OVERRIDE})
+set(PID0_VERSION_OVERRIDE "" CACHE STRING "Explicit release-candidate version override for Git builds")
+if(PID0_VERSION_OVERRIDE STREQUAL "")
   set(PID0_VERSION_OVERRIDE "$ENV{PID0_VERSION_OVERRIDE}")
 endif()
 
-if(NOT PID0_VERSION_OVERRIDE STREQUAL "")
-  if(NOT PID0_VERSION_OVERRIDE MATCHES "^[0-9]+\\.[0-9]+\\.[0-9]+$")
-    message(FATAL_ERROR "PID0_VERSION_OVERRIDE must match X.Y.Z")
-  endif()
-  set(PID0_PACKAGE_VERSION "${PID0_VERSION_OVERRIDE}")
-endif()
-
-if(PID0_VERSION_OVERRIDE STREQUAL "")
-  execute_process(
-    COMMAND "${CMAKE_CURRENT_LIST_DIR}/scripts/release_version.sh"
-    WORKING_DIRECTORY "${CMAKE_CURRENT_LIST_DIR}"
-    RESULT_VARIABLE PID0_VERSION_RESULT
-    OUTPUT_VARIABLE PID0_RESOLVED_VERSION
-    ERROR_VARIABLE PID0_VERSION_ERROR
-    OUTPUT_STRIP_TRAILING_WHITESPACE
-  )
-  if(NOT PID0_VERSION_RESULT EQUAL 0)
-    message(FATAL_ERROR "Unable to resolve release version: ${PID0_VERSION_ERROR}")
-  endif()
-  if(NOT PID0_RESOLVED_VERSION MATCHES "^[0-9]+\\.[0-9]+\\.[0-9]+$")
-    message(FATAL_ERROR "Resolved release version must match X.Y.Z: ${PID0_RESOLVED_VERSION}")
-  endif()
-  set(PID0_PACKAGE_VERSION "${PID0_RESOLVED_VERSION}")
+execute_process(
+  COMMAND "${CMAKE_COMMAND}" -E env "PID0_VERSION_OVERRIDE=${PID0_VERSION_OVERRIDE}"
+    "${CMAKE_CURRENT_LIST_DIR}/scripts/release_version.sh"
+  RESULT_VARIABLE PID0_VERSION_RESULT
+  OUTPUT_VARIABLE PID0_PACKAGE_VERSION
+  ERROR_VARIABLE PID0_VERSION_ERROR
+  OUTPUT_STRIP_TRAILING_WHITESPACE
+)
+if(NOT PID0_VERSION_RESULT STREQUAL "0")
+  message(FATAL_ERROR "Unable to resolve release version: ${PID0_VERSION_ERROR}")
 endif()
 
 project(
@@ -71,6 +56,26 @@ set(PID0_DIST_DIR "${CMAKE_CURRENT_BINARY_DIR}/generated/dist")
 set(PID0_SINGLE_HEADER_DIST_GZ "${PID0_DIST_DIR}/libpid0-${PROJECT_VERSION}.h.gz")
 set(PID0_CONFIG_BUILD_DIR "${CMAKE_CURRENT_BINARY_DIR}/generated/cmake")
 set(PID0_PKGCONFIG_BUILD_DIR "${CMAKE_CURRENT_BINARY_DIR}/generated/pkgconfig")
+
+# A warm configure must check the same output paths the build will write.
+foreach(pid0_output IN ITEMS
+    "${PID0_SINGLE_HEADER_BUILD}"
+    "${PID0_SINGLE_HEADER_BUILD_ALIAS}"
+    "${PID0_SINGLE_HEADER_DIST_GZ}"
+    "${PID0_CONFIG_BUILD_DIR}/pid0Config.cmake"
+    "${PID0_CONFIG_BUILD_DIR}/pid0ConfigVersion.cmake"
+    "${PID0_PKGCONFIG_BUILD_DIR}/pid0.pc")
+  execute_process(
+    COMMAND realpath -m -- "${pid0_output}"
+    OUTPUT_VARIABLE pid0_resolved
+    OUTPUT_STRIP_TRAILING_WHITESPACE
+    COMMAND_ERROR_IS_FATAL ANY
+  )
+  if(NOT pid0_resolved STREQUAL pid0_output)
+    message(FATAL_ERROR "refusing borrowed generated output: ${pid0_output} resolves to ${pid0_resolved}")
+  endif()
+endforeach()
+
 check_c_source_compiles(
   "
   #include <features.h>
@@ -326,13 +331,3 @@ add_custom_command(
 )
 add_custom_target(package-single-header
   DEPENDS "${PID0_SINGLE_HEADER_BUILD}" "${PID0_SINGLE_HEADER_BUILD_ALIAS}" "${PID0_SINGLE_HEADER_DIST_GZ}")
-
-add_custom_target(
-  package-checksums
-  COMMAND
-    ${CMAKE_COMMAND}
-      -DPID0_ROOT=${CMAKE_CURRENT_SOURCE_DIR}
-      -DPID0_VERSION=${PROJECT_VERSION}
-      -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/package_checksums.cmake
-  VERBATIM
-)

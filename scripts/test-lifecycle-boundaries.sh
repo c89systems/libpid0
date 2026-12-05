@@ -104,6 +104,30 @@ mkdir "$work/extract"
 tar -xzf "$work/two.tar.gz" -C "$work/extract"
 [[ -x "$work/extract/payload/run" && -L "$work/extract/payload/link" ]] || fail 'archive lost modes or links'
 
+# A warm SDK configuration must reject header outputs redirected into a shipment.
+sdk_build="$work/redirected-sdk"
+cmake --preset x86_64-linux-gnu-release -S "$root" -B "$sdk_build" \
+  -DPID0_VERSION_OVERRIDE=1.2.3 > "$work/header-output.log" 2>&1 ||
+  { cat "$work/header-output.log" >&2; fail 'owned single-header configuration failed'; }
+mkdir -p "$sdk_build/generated" "$work/shipment"
+printf 'original release header\n' > "$work/shipment/libpid0-1.2.3.h.gz"
+reject_borrowed_output() {
+  if cmake --preset x86_64-linux-gnu-release -S "$root" -B "$sdk_build" \
+      -DPID0_VERSION_OVERRIDE=1.2.3 > "$work/header-output.log" 2>&1; then
+    fail "configure accepted a borrowed $1"
+  fi
+  grep -F 'refusing borrowed generated output' "$work/header-output.log" >/dev/null ||
+    { cat "$work/header-output.log" >&2; fail "borrowed $1 diagnostic"; }
+}
+ln -s "$work/shipment" "$sdk_build/generated/dist"
+reject_borrowed_output 'single-header directory'
+unlink "$sdk_build/generated/dist"
+mkdir "$sdk_build/generated/dist"
+ln -s "$work/shipment/libpid0-1.2.3.h.gz" "$sdk_build/generated/dist/libpid0-1.2.3.h.gz"
+reject_borrowed_output 'single-header file'
+[[ "$(cat "$work/shipment/libpid0-1.2.3.h.gz")" == 'original release header' ]] ||
+  fail 'configure changed a borrowed single-header artifact'
+
 # Configure must diagnose a missing collection without preparing or downloading.
 if CPKT_TOOLCHAIN_CACHE="$work/missing-cache" cmake --preset debug -S "$root" -B "$work/missing-build" \
     -DPID0_BUILD_TESTS=OFF -DPID0_BUILD_EXAMPLES=OFF > "$work/configure.log" 2>&1; then
@@ -116,7 +140,12 @@ grep -F 'prepare with:' "$work/configure.log" >/dev/null || fail 'missing toolch
 fixture="$work/release"
 mkdir -p "$fixture/scripts" "$fixture/build" "$fixture/dist" "$fixture/.cache"
 cp "$root/scripts/"{release,release_version}.sh "$fixture/scripts/"
-printf 'all:\n\t@touch producer-started\nclean prerelease: all\n' > "$fixture/Makefile"
+printf 'clean lifecycle-checks:\n\t@printf "%%s\\n" "$@" >> producer-started\n' > "$fixture/Makefile"
+cat > "$fixture/scripts/package.sh" <<'PACKAGE'
+#!/usr/bin/env bash
+printf 'package %s\n' "$*" >> producer-started
+PACKAGE
+chmod +x "$fixture/scripts/package.sh"
 printf 'build/\ndist/\n.cache/\n' > "$fixture/.gitignore"
 env -u GIT_DIR -u GIT_WORK_TREE git -C "$fixture" init -q -b trunk
 git -C "$fixture" config core.hooksPath /dev/null
@@ -170,4 +199,13 @@ git -C "$fixture" -c tag.gpgsign=false tag v1.2.3
 env -u PID0_VERSION_OVERRIDE "$fixture/scripts/release.sh" --check > "$work/release.log" 2>&1 || { cat "$work/release.log"; fail 'signed tagged default-branch fixture rejected'; }
 git -C "$fixture" -c tag.gpgsign=false tag v1.2.4
 reject 'multiple exact'
+git -C "$fixture" tag -d v1.2.4 >/dev/null
+mv "$fixture/.git/index" "$work/index"
+printf 'invalid Git index\n' > "$fixture/.git/index"
+reject 'cannot inspect the worktree'
+mv "$work/index" "$fixture/.git/index"
+env -u PID0_VERSION_OVERRIDE "$fixture/scripts/release.sh" > "$work/release.log" 2>&1 ||
+  { cat "$work/release.log"; fail 'valid release did not run its producers'; }
+[[ "$(cat "$fixture/producer-started")" == $'clean\nlifecycle-checks\npackage all --source-smoke' ]] ||
+  fail 'release did not clean once before checking and packaging the complete set'
 printf 'lifecycle boundaries: cleanup, fuzz results, archives, configure and signed release gates passed\n'

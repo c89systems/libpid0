@@ -33,9 +33,10 @@ assert_cmake_version() {
   local expected="$2"
   local build_dir="$3"
   local actual=""
+  shift 3
 
   env -u PID0_VERSION_OVERRIDE cmake --fresh --preset debug -S "${root}" -B "${build_dir}" \
-    -DPID0_BUILD_TESTS=OFF -DPID0_BUILD_EXAMPLES=OFF >/dev/null
+    -DPID0_BUILD_TESTS=OFF -DPID0_BUILD_EXAMPLES=OFF "$@" >/dev/null
   actual="$(awk -F= '$1 ~ "^CMAKE_PROJECT_VERSION:" { print $2; exit }' "${build_dir}/CMakeCache.txt")"
   [[ "${actual}" == "${expected}" ]] ||
     fail "CMake resolved ${actual}, expected ${expected}"
@@ -97,7 +98,6 @@ create_fixture_repository() {
 assert_source_archive_version() {
   local fixture_root="$1"
   local archive_root="${workspace}/source-archive/libpid0-7.8.9"
-  local build_dir="${workspace}/source-archive-build"
   local actual=""
 
   mkdir -p "${archive_root}"
@@ -110,31 +110,44 @@ assert_source_archive_version() {
   git -C "${workspace}" -c commit.gpgSign=false -c user.name='Lifecycle fixture' \
     -c user.email='lifecycle-fixture@example.invalid' commit -qm 'test: enclosing repository'
   assert_version "${archive_root}" '7.8.9'
-  env -u PID0_VERSION_OVERRIDE cmake --fresh --preset debug -S "${archive_root}" -B "${build_dir}" \
-    -DPID0_BUILD_TESTS=OFF -DPID0_BUILD_EXAMPLES=OFF >/dev/null
-  actual="$(awk -F= '$1 ~ "^CMAKE_PROJECT_VERSION:" { print $2; exit }' "${build_dir}/CMakeCache.txt")"
-  [[ "${actual}" == '7.8.9' ]] ||
-    fail "source archive CMake resolved ${actual}, expected 7.8.9"
+  actual="$(PID0_VERSION_OVERRIDE=8.9.10 make --no-print-directory --silent -C "${archive_root}" print-release-version)"
+  [[ "${actual}" == 7.8.9 ]] || fail 'inherited candidate override changed the source archive version'
+  assert_cmake_version "${archive_root}" 7.8.9 "${workspace}/source-archive-build" -DPID0_VERSION_OVERRIDE=8.9.10
 }
 
 assert_invalid_source_archive_version_rejected() {
   local archive_root="$1"
   local build_dir="${workspace}/source-archive-invalid-build"
   local output_path="${workspace}/source-archive-invalid.log"
+  local invalid required
 
-  printf 'not-a-release-version\n' > "${archive_root}/VERSION"
-  if env -u PID0_VERSION_OVERRIDE make --no-print-directory --silent -C "${archive_root}" \
-    print-release-version > "${output_path}" 2>&1; then
-    fail 'Make accepted malformed source archive VERSION'
-  fi
-  grep -F 'source archive VERSION must match X.Y.Z' "${output_path}" >/dev/null ||
-    fail 'Make did not diagnose malformed source archive VERSION'
-  if env -u PID0_VERSION_OVERRIDE cmake --fresh --preset debug -S "${archive_root}" -B "${build_dir}" \
-    -DPID0_BUILD_TESTS=OFF -DPID0_BUILD_EXAMPLES=OFF > "${output_path}" 2>&1; then
-    fail 'CMake accepted malformed source archive VERSION'
-  fi
-  grep -F 'Unable to resolve release version' "${output_path}" >/dev/null ||
-    fail 'CMake did not reject malformed source archive VERSION'
+  for invalid in not-a-release-version 00.8.9; do
+    printf '%s\n' "${invalid}" > "${archive_root}/VERSION"
+    if PID0_VERSION_OVERRIDE=8.9.10 make --no-print-directory --silent -C "${archive_root}" \
+      print-release-version > "${output_path}" 2>&1; then
+      fail "Make accepted source archive VERSION ${invalid}"
+    fi
+    grep -F 'source archive VERSION must match X.Y.Z' "${output_path}" >/dev/null ||
+      fail "Make did not diagnose source archive VERSION ${invalid}"
+    if env -u PID0_VERSION_OVERRIDE cmake --fresh --preset debug -S "${archive_root}" -B "${build_dir}" \
+        -DPID0_BUILD_TESTS=OFF -DPID0_BUILD_EXAMPLES=OFF -DPID0_VERSION_OVERRIDE=8.9.10 > "${output_path}" 2>&1; then
+      fail "CMake accepted source archive VERSION ${invalid}"
+    fi
+    grep -F 'Unable to resolve release version' "${output_path}" >/dev/null ||
+      fail "CMake did not reject source archive VERSION ${invalid}"
+  done
+
+  printf '7.8.9\n' > "${archive_root}/VERSION"
+  for required in VERSION RELEASE_MANIFEST; do
+    mv "${archive_root}/${required}" "${workspace}/${required}"
+    if PID0_VERSION_OVERRIDE=8.9.10 make --no-print-directory --silent -C "${archive_root}" \
+      print-release-version > "${output_path}" 2>&1; then
+      fail "Make accepted a source archive missing ${required}"
+    fi
+    grep -F 'source archive requires both VERSION and RELEASE_MANIFEST' "${output_path}" >/dev/null ||
+      fail "Make did not diagnose missing ${required}"
+    mv "${workspace}/${required}" "${archive_root}/${required}"
+  done
 }
 
 main() {
@@ -148,7 +161,7 @@ main() {
   existing_tag="$(exact_lightweight_tag "${repo_root}")"
 
   assert_override_version "${repo_root}"
-  for invalid in 0 OFF; do
+  for invalid in 0 OFF 0.01.0 1.2.03; do
     if cmake --preset debug -S "${repo_root}" -B "${workspace}/invalid-${invalid}" \
         -DPID0_BUILD_TESTS=OFF -DPID0_BUILD_EXAMPLES=OFF -DPID0_VERSION_OVERRIDE="${invalid}" \
         > "${workspace}/invalid.log" 2>&1; then
@@ -187,6 +200,13 @@ main() {
   git -C "${fixture_root}" symbolic-ref --delete refs/tags/v98.98.98
   ln -s "${fixture_root}" "${workspace}/tag-fixture-link"
   assert_version "${workspace}/tag-fixture-link" '99.99.99'
+  git -C "${fixture_root}" tag -d "${lightweight_tag}" >/dev/null
+  git -C "${fixture_root}" -c tag.gpgSign=false tag v00.4.2
+  if env -u PID0_VERSION_OVERRIDE "${fixture_root}/scripts/release_version.sh" > "${workspace}/tag.log" 2>&1; then
+    fail 'accepted a noncanonical lightweight release tag'
+  fi
+  grep -F 'lightweight release tag v00.4.2 must match vX.Y.Z without leading zeroes' "${workspace}/tag.log" >/dev/null ||
+    fail 'did not diagnose the noncanonical release tag'
   printf 'test-release-version-contract.sh: release-version contract ok\n'
 }
 
