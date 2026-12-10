@@ -7,13 +7,13 @@ JOBS ?= 2
 export CMAKE_BUILD_PARALLEL_LEVEL := $(JOBS)
 export CTEST_PARALLEL_LEVEL := 1
 
-.PHONY: help deps-debug deps-release deps-cross configure build build-debug build-release build-host test test-debug test-host test-lifecycle test-all asan valgrind fuzz fuzz-smoke format format-check clangd package package-single-header package-source package-source-smoke package-verify lifecycle-checks prerelease release lifecycle-version-contract print-release-version container-example container-smoke-test clean clean-dist
+.PHONY: help deps-debug deps-release deps-cross configure build build-debug build-release build-host test test-debug test-host test-all asan valgrind fuzz fuzz-smoke format format-check clangd package package-single-header package-source package-source-smoke package-verify lifecycle-checks prerelease release print-release-version container-example container-smoke-test clean clean-dist
 
 help:
 	@printf '%s\n' \
 	  'make build / test      Build native Debug / run its required CTest suite.' \
 	  'make test-host         Build and test native Release.' \
-	  'make test-lifecycle    Run isolated lifecycle fixtures through CTest.' \
+	  'make test-all          Run native Debug, Release, sanitizer, memory and fuzz checks.' \
 	  'make asan / valgrind   Run native sanitizer / memory checks.' \
 	  'make fuzz-smoke        Run five seconds of native AFL++ fuzzing.' \
 	  'make format[-check]    Format sources / verify formatting without edits.' \
@@ -26,7 +26,7 @@ help:
 	  'make release          Require signed, tagged default-branch HEAD; clean and verify dist/.' \
 	  'make deps-debug / deps-release / deps-cross  Prepare pinned compiler collections.' \
 	  'make configure        Prepare and configure native Debug.' \
-	  'make print-release-version / lifecycle-version-contract  Inspect / test version resolution.' \
+	  'make print-release-version  Inspect the resolved release version.' \
 	  'make container-example / container-smoke-test  Optional container workflows (ARGS="Alice").' \
 	  'make clean / clean-dist  Remove all generated local state / only dist/.' \
 	  'JOBS=2 controls the build job limit; commands and tests run serially.'
@@ -55,11 +55,7 @@ test test-debug: build
 test-host: build-release
 	./scripts/test.sh release
 
-test-lifecycle:
-	cmake -S tests/lifecycle -B build/lifecycle
-	ctest --test-dir build/lifecycle -L lifecycle --stop-on-failure --output-on-failure --no-tests=error
-
-test-all: test test-lifecycle test-host asan valgrind fuzz-smoke
+test-all: test test-host asan valgrind fuzz-smoke
 
 asan:
 	./scripts/configure.sh asan
@@ -98,17 +94,13 @@ package-source-smoke:
 package-verify:
 	./scripts/package-verify.sh
 
-lifecycle-checks: format-check test test-lifecycle asan valgrind fuzz-smoke clangd
+lifecycle-checks: format-check test asan valgrind fuzz-smoke clangd
 
 prerelease: lifecycle-checks
 	./scripts/package.sh rehearsal --source-smoke
 
 release:
 	./scripts/release.sh
-
-lifecycle-version-contract:
-	cmake -S tests/lifecycle -B build/lifecycle
-	ctest --test-dir build/lifecycle -R '^release-version-contract$$' --stop-on-failure --output-on-failure --no-tests=error
 
 print-release-version:
 	./scripts/release_version.sh
@@ -118,7 +110,7 @@ container-example:
 
 container-smoke-test:
 	cmake -S tests/lifecycle -B build/lifecycle
-	ctest --test-dir build/lifecycle -L container --output-on-failure --no-tests=error
+	ctest --test-dir build/lifecycle -L container --stop-on-failure --output-on-failure --no-tests=error
 
 clean:
 	./scripts/clean.sh

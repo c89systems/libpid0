@@ -4,9 +4,11 @@
 if(NOT DEFINED PID0_TARGET_ID OR PID0_TARGET_ID STREQUAL "")
   message(FATAL_ERROR "PID0_TARGET_ID is required for the lifecycle Linux toolchain")
 endif()
-list(APPEND CMAKE_TRY_COMPILE_PLATFORM_VARIABLES PID0_TARGET_ID)
+# Use the same vendored helper set as configure.sh and fuzz-smoke.sh.
+cmake_path(SET CPKT_LIFECYCLE_SCRIPTS_DIR NORMALIZE "${CMAKE_CURRENT_LIST_DIR}/../../scripts")
+list(APPEND CMAKE_TRY_COMPILE_PLATFORM_VARIABLES PID0_TARGET_ID CPKT_LIFECYCLE_SCRIPTS_DIR)
 
-set(PID0_TOOLCHAIN_RESOLVER "${CMAKE_CURRENT_LIST_DIR}/../../scripts/cpkt-toolchains.sh")
+set(PID0_TOOLCHAIN_RESOLVER "${CPKT_LIFECYCLE_SCRIPTS_DIR}/cpkt-toolchains.sh")
 if(NOT EXISTS "${PID0_TOOLCHAIN_RESOLVER}")
   message(FATAL_ERROR "missing lifecycle toolchain resolver: ${PID0_TOOLCHAIN_RESOLVER}")
 endif()

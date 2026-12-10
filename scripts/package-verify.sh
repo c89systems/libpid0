@@ -508,15 +508,4 @@ main() {
   printf 'package-verify.sh: %s %s verified in %s\n' "$scope" "$version" "${dist_dir}"
 }
 
-if [[ "${1:-}" == "--verify-paths" ]]; then
-  [[ "$#" == "3" ]] || fail "usage: $0 --verify-paths <scan-root> <artifact-name>"
-  scan_forbidden_paths "$2" "$3"
-  exit 0
-fi
-if [[ "${1:-}" == "--verify-elf" ]]; then
-  [[ "$#" == 4 ]] || fail 'usage: package-verify.sh --verify-elf <root> <artifact> <readelf>'
-  verify_elf_metadata "$2" "$3" "$4"
-  exit 0
-fi
-
 main "$@"

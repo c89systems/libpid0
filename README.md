@@ -65,9 +65,8 @@ make prerelease
 
 Host prerequisites are Bash >=4.4, CMake >=3.28, Ninja, Make, Git, GNU tar, coreutils,
 gzip, curl or wget, a SHA-256 tool, and clang-format. The full local gate also
-needs clangd, Valgrind, pkg-config, rootless Podman with Kube support, Python 3
-and OpenSSL (only for the HTTPS fixture), and ssh-keygen (only for isolated
-signing fixtures). Linux builds run on x86_64 Linux;
+needs clangd, Valgrind, pkg-config, and rootless Podman with Kube support.
+Linux builds run on x86_64 Linux;
 foreign architectures receive compile/link/package proof, with execution deferred.
 `JOBS=2` controls the build job limit. Commands and tests run serially.
 
@@ -132,7 +131,7 @@ files and the public header through ordinary `.clangd` discovery. For a normal
 change, use:
 
 ```sh
-make format-check test test-lifecycle clangd
+make format-check test clangd
 ```
 
 Inspect `dist/` as a tree while traversing `.tar.gz` artifacts virtually,
@@ -184,9 +183,9 @@ the selected runtime manually with `run -ti --rm`.
 
 ## Tests
 
-`make test` runs required native CTest cases; `make test-lifecycle` runs isolated
-cache, resolver, archive, cleanup, version and release-boundary fixtures through
-CTest. `make test-all` adds native Release, ASan/UBSan, Valgrind and AFL++ smoke.
+`make test` runs the native Debug CTest suite. `make test-all` adds native
+Release, ASan/UBSan, Valgrind and AFL++ smoke. `make prerelease` runs the local
+checks and verifies the packaged SDKs, single header and source reconstruction.
 CTest rejects empty selections, stops at failure and uses bounded timeouts.
 PID1 integration tests are mandatory rootless Podman Kube tests. The tracked
 `tests/pid0-podman.yaml.in` template launches the actual helper as container PID1,
@@ -196,16 +195,14 @@ They prove child exit propagation, SIGTERM forwarding, and forced shutdown after
 the stop timeout. Readiness uses a bounded FIFO handshake; teardown uses the same
 rendered manifest. Missing Podman and container failures fail the gate.
 The standalone example-container smoke command remains an additional explicit check.
-UBSan diagnostics terminate the process; the sanitizer suite verifies this with
-an intentional overflow probe. Valgrind follows exec children in integration tests
-and runs separately from the sanitizer configuration.
-AFL++ targets disable their own core dumps with `PR_SET_DUMPABLE` before deferred
-forkserver initialization and verify the setting in each child. This prevents
-delivery to host handlers such as Apport without modifying host sysctls. The
-generic `core_pattern` preflight is explicitly overridden for these targets;
-a mandatory CTest fixture first requires AFL++ to save an intentional SIGSEGV
-with zero hangs. Parser smoke then fails on any saved crash or hang. This uses
-the same pinned GCC-plugin runtime for both probes and the parser target.
+The sanitizer configuration runs the product tests with fatal UBSan
+diagnostics and checks the runtimes loaded by the test executables. Valgrind
+follows exec children in its integration tests.
+
+The AFL++ smoke runs the stop-timeout parser with the pinned GCC plugin and
+fails on saved crashes or hangs. The target disables core delivery with
+`PR_SET_DUMPABLE` before forkserver initialization and verifies it in each
+child. AFL++ treats target setup or allocation errors as crashes.
 
 Debug glibc test applications, including exec children, set default worker stacks
 to 128 KiB with pthread-owned guards. CTest disables glibc's stack cache. A

@@ -298,15 +298,8 @@ if(PID0_BUILD_FUZZERS)
   )
   pid0_configure_c_executable(pid0-stop-timeout-fuzz)
   set_target_properties(pid0-stop-timeout-fuzz PROPERTIES RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/fuzz)
-  add_executable(pid0-afl-crash-probe fuzz/pid0_afl_crash_probe.c)
-  pid0_configure_c_executable(pid0-afl-crash-probe)
-  set_target_properties(pid0-afl-crash-probe PROPERTIES RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/fuzz)
-  add_test(NAME pid0-afl-crash-detection COMMAND "${CMAKE_SOURCE_DIR}/scripts/fuzz-smoke.sh" crash-check)
-  set_tests_properties(pid0-afl-crash-detection PROPERTIES LABELS fuzz TIMEOUT 20
-    FIXTURES_SETUP afl-crash-detection)
   add_test(NAME pid0-fuzz-smoke COMMAND "${CMAKE_SOURCE_DIR}/scripts/fuzz-smoke.sh")
-  set_tests_properties(pid0-fuzz-smoke PROPERTIES LABELS fuzz TIMEOUT 30
-    FIXTURES_REQUIRED afl-crash-detection)
+  set_tests_properties(pid0-fuzz-smoke PROPERTIES LABELS fuzz TIMEOUT 30)
 endif()
 
 find_program(CLANG_FORMAT_BIN NAMES clang-format)

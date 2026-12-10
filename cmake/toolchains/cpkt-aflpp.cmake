@@ -1,6 +1,6 @@
 set(PID0_TARGET_ID x86_64-linux-gnu CACHE STRING "" FORCE)
 include("${CMAKE_CURRENT_LIST_DIR}/cpkt-linux.cmake")
-set(PID0_AFLPP_RESOLVER "${CMAKE_CURRENT_LIST_DIR}/../../scripts/cpkt-aflpp.sh")
+set(PID0_AFLPP_RESOLVER "${CPKT_LIFECYCLE_SCRIPTS_DIR}/cpkt-aflpp.sh")
 execute_process(COMMAND bash "${PID0_AFLPP_RESOLVER}" discover
   RESULT_VARIABLE result OUTPUT_VARIABLE description ERROR_VARIABLE error)
 if(NOT result EQUAL 0)

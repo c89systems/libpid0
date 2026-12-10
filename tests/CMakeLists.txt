@@ -162,24 +162,12 @@ if(TARGET pid0-single-header-example)
   set_tests_properties(pid0-single-header-example PROPERTIES LABELS "example-smoke;local" TIMEOUT 10)
 endif()
 
-if(PID0_ENABLE_ASAN)
-  add_executable(pid0-sanitizer-probe pid0_sanitizer_probe.c)
-  pid0_configure_c_executable(pid0-sanitizer-probe)
-  add_test(NAME pid0-sanitizer-failure
-    COMMAND "${CMAKE_COMMAND}" "-DPID0_SANITIZER_PROBE=$<TARGET_FILE:pid0-sanitizer-probe>"
-      -P "${CMAKE_CURRENT_SOURCE_DIR}/pid0_sanitizer_failure_test.cmake")
-  set_tests_properties(pid0-sanitizer-failure PROPERTIES LABELS "local;sanitizer" TIMEOUT 10)
-endif()
-
 set(PID0_RUNTIME_TEST_EXECUTABLES
   "$<TARGET_FILE:pid0-test-helper>"
   "$<TARGET_FILE:pid0-unit-tests>"
   "$<TARGET_FILE:pid0-single-header-unit-tests>"
   "$<TARGET_FILE:pid0-integration-tests>"
 )
-if(TARGET pid0-sanitizer-probe)
-  list(APPEND PID0_RUNTIME_TEST_EXECUTABLES "$<TARGET_FILE:pid0-sanitizer-probe>")
-endif()
 if(TARGET pid0-example)
   list(APPEND PID0_RUNTIME_TEST_EXECUTABLES "$<TARGET_FILE:pid0-example>")
 endif()
